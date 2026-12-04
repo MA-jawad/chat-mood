@@ -15,7 +15,11 @@ export default defineConfig({
   manifest: {
     name: 'Chat Mood',
     description: 'Private, on-device mood badge for your chats. Nothing leaves your laptop.',
-    // Permissions are added only when a phase needs them (e.g. "storage" in Phase 3).
-    permissions: [],
+    // Permissions are added only when a phase needs them.
+    // storage: settings (Phase 2), cards (Phase 3).
+    permissions: ['storage'],
+    action: {
+      default_title: 'Chat Mood',
+    },
   },
 });
