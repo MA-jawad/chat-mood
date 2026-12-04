@@ -1,0 +1,53 @@
+/*
+ * Badge styles, injected into the badge's (closed) shadow root as a string.
+ * Nothing here can reach the host page, and the page's CSS can't reach in.
+ */
+@import 'tailwindcss';
+
+/* Dark mode is driven by a .dark class on the badge root (matched to WhatsApp's theme). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * The page decides what 1rem is; use pixels so the badge looks the same everywhere.
+ */
+@theme {
+  --spacing: 4px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --default-font-family: 'Segoe UI', 'Helvetica Neue', Helvetica, 'Lucida Grande', Arial, Ubuntu, Cantarell,
+    'Fira Sans', sans-serif;
+}
+
+/*
+ * @property registrations don't apply inside shadow roots, so give Tailwind's internal
+ * variables their initial values here (otherwise borders/rings render incorrectly).
+ * In the base layer so utilities still override them.
+ */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    --tw-border-style: solid;
+    --tw-font-weight: initial;
+    --tw-shadow: 0 0 #0000;
+    --tw-shadow-color: initial;
+    --tw-inset-shadow: 0 0 #0000;
+    --tw-inset-shadow-color: initial;
+    --tw-ring-color: initial;
+    --tw-ring-shadow: 0 0 #0000;
+    --tw-inset-ring-color: initial;
+    --tw-inset-ring-shadow: 0 0 #0000;
+    --tw-ring-inset: initial;
+    --tw-ring-offset-width: 0px;
+    --tw-ring-offset-color: #fff;
+    --tw-ring-offset-shadow: 0 0 #0000;
+  }
+
+  :host {
+    font-family: var(--default-font-family);
+  }
+}

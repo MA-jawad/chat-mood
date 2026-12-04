@@ -1,0 +1,77 @@
+/**
+ * Mounts the badge in a closed Shadow DOM so the page's CSS can't style it, our CSS can't leak
+ * out, and the page's scripts can't read its contents. The host element is the only node we
+ * ever add to a chat site's DOM.
+ */
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
+import css from './badge.css?inline';
+import { Badge } from './Badge';
+import { chatIdOf, type BadgeState, type Theme } from './view';
+
+export const HOST_TAG = 'chat-mood-badge';
+
+/**
+ * In normal flow, right below the chat header, aligned right: it pushes the message panel down
+ * by its own height instead of covering it, and only its own box receives clicks.
+ * `all: initial` first so page CSS targeting generic elements can't change it.
+ */
+const HOST_STYLE = [
+  'all: initial',
+  'display: block',
+  'box-sizing: border-box',
+  'position: relative',
+  'z-index: 2',
+  'flex: 0 0 auto',
+  'align-self: flex-end',
+  'margin: 6px 12px 2px auto',
+  'width: fit-content',
+  'max-width: min(440px, calc(100% - 24px))',
+].join('; ');
+
+export class BadgeMount {
+  readonly host: HTMLElement;
+  /** The element React renders into (inside the closed shadow root). Exposed for tests. */
+  readonly container: HTMLElement;
+  private readonly root: Root;
+
+  constructor(doc: Document = document) {
+    this.host = doc.createElement(HOST_TAG);
+    this.host.setAttribute('style', HOST_STYLE);
+    const shadow = this.host.attachShadow({ mode: 'closed' });
+    const style = doc.createElement('style');
+    style.textContent = css;
+    this.container = doc.createElement('div');
+    shadow.append(style, this.container);
+    this.root = createRoot(this.container);
+  }
+
+  get mounted(): boolean {
+    return this.host.isConnected;
+  }
+
+  /** Put the host right after `anchor` unless it is already there. Returns true if it moved. */
+  place(anchor: Element): boolean {
+    if (this.host.isConnected && this.host.previousElementSibling === anchor) return false;
+    anchor.after(this.host);
+    return true;
+  }
+
+  /** Render synchronously, so a chat switch never paints the previous chat's badge. */
+  render(state: BadgeState, theme: Theme, now: number): void {
+    flushSync(() => {
+      this.root.render(<Badge key={chatIdOf(state)} state={state} theme={theme} now={now} />);
+    });
+  }
+
+  /** Remove from the page and clear the content (keeps the instance reusable). */
+  detach(): void {
+    if (this.host.isConnected) this.host.remove();
+    flushSync(() => this.root.render(null));
+  }
+
+  destroy(): void {
+    this.root.unmount();
+    this.host.remove();
+  }
+}
