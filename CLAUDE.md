@@ -29,8 +29,19 @@ card store       chrome.storage.local (Card objects only)
 ## Layout
 - `src/entrypoints/`: WXT entrypoints (`whatsapp.content.ts`, later `background.ts` and `offscreen/`)
 - `src/adapters/<site>/`: one adapter per site; **all DOM selectors for a site live in `src/adapters/<site>/selectors.ts`**
+- `src/adapters/whatsapp/`: `selectors.ts` (all selectors), `parse.ts` (pure parsing, no DOM), `dom.ts` (read-only DOM reading + selector health check), `watcher.ts` (MutationObserver, chat switches, dedupe), `__fixtures__/` (fake-content HTML rebuilt from redacted dumps)
 - `src/lib/schemas.ts`: Zod schemas `Message` and `Card`
+- `src/lib/message-cache.ts`: in-memory per-chat dedupe by message id (never persisted)
 - `src/assets/tailwind.css`: Tailwind entry, injected into the badge's shadow root
+
+## WhatsApp Web DOM facts (verified 2026-12-05 from redacted dumps)
+- Class names are generated (`x1n2onr6`…) and unstable: select on `data-testid`, roles and `data-*` only.
+- Message rows: `[data-id][data-testid^="conv-msg-"]`; `data-id` is a bare hex message id (`3EB0…` 22 chars, `AC…` 32 chars). It does **not** contain the chat JID or a fromMe flag (the old `true_jid_id` format is handled only as a fallback).
+- `.message-in` / `.message-out` and `data-icon` on ticks are gone. Sender signals: `tail-out`/`tail-in` (first bubble of a run only), delivery-tick `<svg><title>wds-ic-read</title>` in `msg-meta` (outgoing only), `data-pre-plain-text` name vs header name, bubble alignment.
+- Rows are virtualized: off-screen rows keep `data-id` but render `<div data-virtualized="true"><div/></div>`. Only rendered rows can be read.
+- `data-pre-plain-text` = `[h:mm am, d/mm/yyyy] Name: ` on the bubble's `.copyable-text`; list items inside a message reuse the attribute with `"1. "`.
+- No chat JID anywhere in the DOM (header, sidebar). `chatId` = `wa:name:<hash of normalized contact name>`.
+- To re-verify selectors, use a redacted DOM-dump console snippet (structure only, text replaced by placeholders). Never paste raw chat HTML.
 
 ## Rules
 - **Read-only on chat sites.** Never send, click, type into, or modify anything on the page. The only DOM change allowed is mounting our own Shadow DOM badge host.
@@ -60,4 +71,4 @@ The browser is never auto-launched. Load `.output/<browser>-mv3` manually via "L
 7. **Own distilled models**
 8. **Package and share**
 
-Current phase: **0 (done, awaiting go-ahead for Phase 1)**
+Current phase: **1 (built, awaiting in-browser confirmation)**
