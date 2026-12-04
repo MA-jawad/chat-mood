@@ -32,6 +32,12 @@ card store       chrome.storage.local (Card objects only)
 - `src/adapters/whatsapp/`: `selectors.ts` (all selectors), `parse.ts` (pure parsing, no DOM), `dom.ts` (read-only DOM reading + selector health check), `watcher.ts` (MutationObserver, chat switches, dedupe), `__fixtures__/` (fake-content HTML rebuilt from redacted dumps)
 - `src/lib/schemas.ts`: Zod schemas `Message` and `Card`
 - `src/lib/message-cache.ts`: in-memory per-chat dedupe by message id (never persisted)
+- `src/lib/settings.ts`: `showBadge` (default on) and `debugMode` (default off) in `chrome.storage.local` under `settings`
+- `src/ui/badge/`: `view.ts` (badge states: loading, placeholder, card, error → display), `Badge.tsx` (React), `badge.css` (Tailwind, injected into a closed shadow root), `mount.tsx` (shadow host, synchronous render), `controller.ts` (state + re-mount + theme, site-agnostic)
+- `src/entrypoints/popup/`: toolbar popup with the two settings toggles
+
+## Badge placement
+The badge host `<chat-mood-badge>` is inserted in normal flow right after the chat header inside `#main`, aligned right. It pushes the message panel down by its own height instead of overlaying it, so it never covers the header buttons, the input, or messages. Chat switches are detected synchronously in the MutationObserver callback and rendered with `flushSync`, so the previous chat's badge is never painted. If WhatsApp drops the host on re-render, it is re-inserted on the next mutation batch.
 - `src/assets/tailwind.css`: Tailwind entry, injected into the badge's shadow root
 
 ## WhatsApp Web DOM facts (verified 2026-12-05 from redacted dumps)
@@ -73,4 +79,4 @@ The browser is never auto-launched. Load `.output/<browser>-mv3` manually via "L
 
 Phase 1 verified on live WhatsApp Web on 2026-12-05 (sender, dates, media, chat switching, no health warnings).
 
-Current phase: **2 (in progress)**
+Current phase: **2 (built, awaiting in-browser confirmation)**
