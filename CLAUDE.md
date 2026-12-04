@@ -71,4 +71,6 @@ The browser is never auto-launched. Load `.output/<browser>-mv3` manually via "L
 7. **Own distilled models**
 8. **Package and share**
 
-Current phase: **1 (built, awaiting in-browser confirmation)**
+Phase 1 verified on live WhatsApp Web on 2026-12-05 (sender, dates, media, chat switching, no health warnings).
+
+Current phase: **2 (in progress)**
