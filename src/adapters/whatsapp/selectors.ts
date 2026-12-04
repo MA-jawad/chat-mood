@@ -45,6 +45,10 @@ export const SELECTORS = {
   /** Bubble tail markers (only on the first bubble of a run). */
   outgoingMarker: ['[data-testid="tail-out"]', '[data-icon="tail-out"]', '.message-out'],
   incomingMarker: ['[data-testid="tail-in"]', '[data-icon="tail-in"]', '.message-in'],
+  /** The badge host is inserted right after this element (inside #main, above the message panel). */
+  badgeAnchor: ['[data-testid="conversation-header"]', 'header'],
+  /** Explicit dark-theme markers. If none match, the theme is read from the header's background color. */
+  darkThemeMarker: ['body.dark', 'html.dark', 'html[data-theme="dark"]', 'body[data-theme="dark"]'],
   /** Elements that indicate media. Matched as a group: any hit counts. */
   media: [
     'img:not(.emoji)',

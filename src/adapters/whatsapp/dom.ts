@@ -4,6 +4,7 @@
  */
 import { DIVIDER_MAX_LENGTH, ICON_PATTERNS, SELECTORS, STATUS_ARIA_LABELS, type SelectorKey } from './selectors';
 import type { RawItem, RawRow } from './parse';
+import { isDarkColor } from '@/lib/color';
 
 // ---------------------------------------------------------------------------
 // Selector helpers (first selector in the list that matches wins)
@@ -120,6 +121,26 @@ export function readHeader(doc: ParentNode): ChatHeader | null {
   const title = query(main, 'headerTitle');
   const name = title ? extractText(title) : '';
   return { main, contactName: name || null };
+}
+
+/** Element the badge host goes after: the chat header inside the open-chat panel. */
+export function findBadgeAnchor(doc: ParentNode): Element | null {
+  const main = query(doc, 'main');
+  return main ? query(main, 'badgeAnchor') : null;
+}
+
+/** WhatsApp's light/dark theme: explicit markers first, then the header's background color. */
+export function readTheme(doc: Document): 'light' | 'dark' {
+  if (query(doc, 'darkThemeMarker')) return 'dark';
+  const view = doc.defaultView;
+  if (view) {
+    for (let e: Element | null = findBadgeAnchor(doc) ?? query(doc, 'main'); e; e = e.parentElement) {
+      const dark = isDarkColor(view.getComputedStyle(e).backgroundColor);
+      if (dark !== null) return dark ? 'dark' : 'light';
+    }
+    if (view.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
+  }
+  return 'light';
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +271,7 @@ export function checkSelectorHealth(doc: ParentNode): HealthIssue[] {
   const issue = (key: SelectorKey) => issues.push({ key, tried: SELECTORS[key] });
 
   if (!query(main, 'headerTitle')) issue('headerTitle');
+  if (!query(main, 'badgeAnchor')) issue('badgeAnchor');
   const panel = query(main, 'messageList');
   if (!panel) issue('messageList');
 

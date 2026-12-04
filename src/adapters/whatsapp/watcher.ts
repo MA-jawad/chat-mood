@@ -1,10 +1,14 @@
 /**
  * Watches WhatsApp Web for chat switches and new messages. Read-only: it observes
  * mutations and reads the DOM, but never scrolls, clicks or changes the page.
+ *
+ * Chat switches are detected synchronously inside the MutationObserver callback (which runs
+ * before the browser paints), so listeners can swap UI without a stale frame. Message
+ * scanning is throttled.
  */
 import type { Message } from '@/lib/schemas';
 import { MessageCache } from '@/lib/message-cache';
-import { checkSelectorHealth, readHeader, readItems, type HealthIssue } from './dom';
+import { checkSelectorHealth, readHeader, readItems, type ChatHeader, type HealthIssue } from './dom';
 import {
   buildMessages,
   chatIdFor,
@@ -15,6 +19,7 @@ import {
   type SkipReason,
 } from './parse';
 
+/** The open chat. A new object is created every time a chat is opened; compare by identity. */
 export interface OpenChat {
   chatId: string;
   contactName: string;
@@ -25,15 +30,25 @@ export interface ChatSnapshot {
   messages: Message[];
   skipped: Record<SkipReason, number>;
   dateOrder: DateOrder;
+  /** Selector problems present when the chat was announced (all of them, not only new ones). */
+  healthIssues: HealthIssue[];
 }
 
 export interface WatcherCallbacks {
-  /** Fired once per chat open, after the DOM settles, with every message read so far. */
-  onChatOpen(snapshot: ChatSnapshot): void;
-  /** Fired for messages first seen after the chat was announced (new, or older ones scrolled into view). */
-  onMessages(chat: OpenChat, messages: Message[], previousLatest: number | null): void;
-  /** Fired once per broken selector key per page session. */
-  onHealthIssue(issue: HealthIssue): void;
+  /** Synchronous, before paint: a different chat is open, or none (null). */
+  onChatChange?(chat: OpenChat | null): void;
+  /** Once per chat open, after the DOM settles, with every message read so far. */
+  onChatOpen?(snapshot: ChatSnapshot): void;
+  /** Messages first seen after the chat was announced (new, or older ones scrolled into view). */
+  onMessages?(chat: OpenChat, messages: Message[], previousLatest: number | null): void;
+  /** Once per broken selector key per page session. */
+  onHealthIssue?(issue: HealthIssue): void;
+  /** Reading the chat threw. */
+  onError?(chat: OpenChat, error: unknown): void;
+  /** Synchronous, on every batch of page mutations. Keep it cheap. */
+  onDomChange?(): void;
+  /** After every (throttled) scan. */
+  onScan?(): void;
 }
 
 const SCAN_THROTTLE_MS = 250;
@@ -64,11 +79,15 @@ export class WhatsAppWatcher {
     private readonly doc: Document = document,
   ) {}
 
+  get currentChat(): OpenChat | null {
+    return this.state?.chat ?? null;
+  }
+
   start(): void {
     if (this.observer) return;
-    this.observer = new MutationObserver(() => this.scheduleScan());
+    this.observer = new MutationObserver(() => this.onMutations());
     this.observer.observe(this.doc.body, { childList: true, subtree: true, characterData: true });
-    this.scheduleScan();
+    this.onMutations();
   }
 
   stop(): void {
@@ -78,6 +97,12 @@ export class WhatsAppWatcher {
     if (this.state?.settleTimer) clearTimeout(this.state.settleTimer);
     this.scanTimer = null;
     this.state = null;
+  }
+
+  private onMutations(): void {
+    this.syncChat();
+    this.callbacks.onDomChange?.();
+    this.scheduleScan();
   }
 
   private scheduleScan(): void {
@@ -97,16 +122,22 @@ export class WhatsAppWatcher {
     return id;
   }
 
-  private scan(): void {
+  /** Detect chat open/close/switch. Cheap enough to run on every mutation batch. */
+  private syncChat(): ChatHeader | null {
     const header = readHeader(this.doc);
     if (!header?.contactName) {
-      if (this.state?.settleTimer) clearTimeout(this.state.settleTimer);
-      this.state = null;
-      // A chat panel without a readable name for a while means the header selector broke.
-      if (!header) this.nameMissingSince = null;
-      else if (this.nameMissingSince === null) this.nameMissingSince = Date.now();
-      else if (Date.now() - this.nameMissingSince > NAME_MISSING_WARN_MS) this.reportHealth();
-      return;
+      if (header) {
+        if (this.nameMissingSince === null) this.nameMissingSince = Date.now();
+        else if (Date.now() - this.nameMissingSince > NAME_MISSING_WARN_MS) this.reportHealth();
+      } else {
+        this.nameMissingSince = null;
+      }
+      if (this.state) {
+        if (this.state.settleTimer) clearTimeout(this.state.settleTimer);
+        this.state = null;
+        this.callbacks.onChatChange?.(null);
+      }
+      return null;
     }
     this.nameMissingSince = null;
 
@@ -115,7 +146,7 @@ export class WhatsAppWatcher {
       if (this.state?.settleTimer) clearTimeout(this.state.settleTimer);
       const state: ChatState = {
         key,
-        chat: { chatId: '', contactName: header.contactName },
+        chat: { chatId: chatIdFor(header.contactName), contactName: header.contactName },
         cache: new MessageCache(),
         announced: false,
         settleTimer: null,
@@ -123,16 +154,32 @@ export class WhatsAppWatcher {
       };
       state.settleTimer = setTimeout(() => this.announce(state), SETTLE_MS);
       this.state = state;
+      this.callbacks.onChatChange?.(state.chat);
     }
+    return header;
+  }
 
+  private scan(): void {
+    const header = this.syncChat();
     const state = this.state;
+    if (header && state) {
+      try {
+        this.readMessages(header, state);
+      } catch (error) {
+        this.callbacks.onError?.(state.chat, error);
+      }
+    }
+    this.callbacks.onScan?.();
+  }
+
+  private readMessages(header: ChatHeader, state: ChatState): void {
     const items = readItems(header.main);
     const legacyJid = items.map((i) => (i.kind === 'row' ? parseMessageId(i.dataId).chatJid : null)).find(Boolean) ?? null;
-    state.chat.chatId = chatIdFor(header.contactName, legacyJid);
+    if (legacyJid) state.chat.chatId = chatIdFor(state.chat.contactName, legacyJid);
 
     const result = buildMessages(items, {
       chatId: state.chat.chatId,
-      contactName: header.contactName,
+      contactName: state.chat.contactName,
       now: Date.now(),
       dateOrder: this.learnedDateOrder,
     });
@@ -141,27 +188,31 @@ export class WhatsAppWatcher {
 
     const previousLatest = state.cache.latestTimestamp;
     const added = state.cache.addAll(result.messages);
-    if (state.announced && added.length) this.callbacks.onMessages(state.chat, added, previousLatest);
+    if (state.announced && added.length) this.callbacks.onMessages?.(state.chat, added, previousLatest);
   }
 
   private announce(state: ChatState): void {
     if (this.state !== state) return;
     state.settleTimer = null;
     state.announced = true;
-    this.reportHealth();
-    this.callbacks.onChatOpen({
+    const healthIssues = this.reportHealth();
+    this.callbacks.onChatOpen?.({
       chat: state.chat,
       messages: state.cache.all(),
       skipped: state.lastSkipped ?? emptySkipped(),
       dateOrder: this.learnedDateOrder ?? DEFAULT_DATE_ORDER,
+      healthIssues,
     });
   }
 
-  private reportHealth(): void {
-    for (const issue of checkSelectorHealth(this.doc)) {
+  /** Check selectors; report issues not reported before. Returns all current issues. */
+  private reportHealth(): HealthIssue[] {
+    const issues = checkSelectorHealth(this.doc);
+    for (const issue of issues) {
       if (this.reportedIssues.has(issue.key)) continue;
       this.reportedIssues.add(issue.key);
-      this.callbacks.onHealthIssue(issue);
+      this.callbacks.onHealthIssue?.(issue);
     }
+    return issues;
   }
 }
