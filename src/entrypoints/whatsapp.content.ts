@@ -1,11 +1,12 @@
 // Read-only: this script must never click, type, send, scroll, or modify the chat page.
 import type { Message } from '@/lib/schemas';
+import { formatDateTime } from '@/lib/format';
 import { WhatsAppWatcher } from '@/adapters/whatsapp/watcher';
 
 const TAG = '[Chat Mood]';
 
 function row(m: Message) {
-  return { time: new Date(m.timestamp).toLocaleString(), sender: m.sender, text: m.text, id: m.id };
+  return { time: formatDateTime(m.timestamp), sender: m.sender, text: m.text, id: m.id };
 }
 
 export default defineContentScript({
