@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CONFIG } from './config';
 
 /** Chat sites we support. Extended in Phase 6 (telegram, gmail). */
 export const Platform = z.enum(['whatsapp']);
@@ -31,12 +32,42 @@ export const Card = z.object({
   /** Short mood label, e.g. "warm", "tense", "neutral". */
   mood: z.string().min(1),
   /** The one-line summary shown on the badge. */
-  oneLiner: z.string().min(1),
-  /** A longer summary, e.g. for a tooltip or expanded view. */
-  summary: z.string(),
+  oneLiner: z.string().min(1).max(CONFIG.oneLinerMaxChars),
+  /** Rolling summary: shown expanded, and passed to the next analysis as memory. */
+  summary: z.string().max(CONFIG.summaryMaxChars),
   /** ID of the newest message this card was built from. */
   lastMessageId: z.string().min(1),
   /** Unix epoch milliseconds. */
   updatedAt: z.number().int().nonnegative(),
 });
 export type Card = z.infer<typeof Card>;
+
+/** The newest message an analysis covered. */
+export const AnalysedUpTo = z.object({
+  messageId: z.string().min(1),
+  timestamp: z.number().int().nonnegative(),
+  /**
+   * Ids of analysed messages sharing `timestamp`. WhatsApp timestamps have minute precision,
+   * so this tells a later message in the same minute apart from one already analysed.
+   */
+  idsAtTimestamp: z.array(z.string()).default([]),
+});
+export type AnalysedUpTo = z.infer<typeof AnalysedUpTo>;
+
+/** One entry per chat in chrome.storage.local (key "card:<chatId>"). Contains no raw messages. */
+export const StoredCard = z.object({
+  card: Card,
+  analysedUpTo: AnalysedUpTo,
+  /** Which analyzer produced the card, e.g. "stub" or "gemini-nano". */
+  analyzer: z.string(),
+});
+export type StoredCard = z.infer<typeof StoredCard>;
+
+/** The open chat as reported by a site adapter. */
+export const ChatInfo = z.object({
+  chatId: z.string().min(1),
+  platform: Platform,
+  contactName: z.string(),
+  isGroup: z.boolean(),
+});
+export type ChatInfo = z.infer<typeof ChatInfo>;
