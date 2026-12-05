@@ -1,0 +1,204 @@
+/**
+ * Content-side orchestration: turns adapter events (chat change/open, new messages) into
+ * background events (chatOpened / newMessages / chatLeft), runs history backfill on the first
+ * open of a chat without a card, and keeps the badge in sync. Site-agnostic.
+ */
+import type { ChatStatus, ToBackground } from '@/lib/protocol';
+import { ChatStatus as ChatStatusSchema } from '@/lib/protocol';
+import type { ChatInfo, Message, Platform, StoredCard } from '@/lib/schemas';
+import type { Settings } from '@/lib/settings';
+import type { BackfillResult } from './backfill';
+
+export interface ChatRef {
+  chatId: string;
+  contactName: string;
+}
+
+export interface OpenedSnapshot {
+  chat: ChatRef;
+  messages: Message[];
+  isGroup: boolean;
+  /** Non-null when the adapter can't read this chat properly. */
+  problem: string | null;
+}
+
+/** The subset of BadgeController the app drives. */
+export interface BadgePort {
+  setEnabled(enabled: boolean): void;
+  chatChanged(chat: ChatRef | null, card: StoredCard['card'] | null): void;
+  chatOpened(chat: ChatRef, messages: Message[], problem: string | null): void;
+  messagesAdded(chat: ChatRef, messages: Message[]): void;
+  setCard(chat: ChatRef, card: StoredCard['card'] | null): void;
+  setPending(chat: ChatRef, pendingCount: number): void;
+  setBackfilling(chat: ChatRef, backfilling: boolean): void;
+  setHidden(chat: ChatRef, hidden: boolean): void;
+}
+
+export interface BackfillRun {
+  run(): Promise<BackfillResult>;
+  abort(reason: string): void;
+}
+
+export interface ContentAppDeps {
+  platform: Platform;
+  badge: BadgePort;
+  send(msg: ToBackground): Promise<unknown>;
+  getCard(chatId: string): StoredCard | null;
+  getSettings(): Settings;
+  /** A backfill for the open chat, or null if the page has no scrollable panel. */
+  createBackfill(): BackfillRun | null;
+  isHidden(): boolean;
+  log?(message: string, ...args: unknown[]): void;
+}
+
+interface ActiveChat {
+  chat: ChatRef;
+  info: ChatInfo | null;
+  /** All messages read for this chat while it was open (sent with chatOpened). */
+  messages: Map<string, Message>;
+  /** chatOpened was sent: later events (newMessages, chatLeft) may follow. */
+  sent: boolean;
+  /** Group chat while "Include group chats" is off: no badge, nothing sent. */
+  excluded: boolean;
+  backfill: BackfillRun | null;
+}
+
+export class ContentApp {
+  private active: ActiveChat | null = null;
+  private readonly log: (message: string, ...args: unknown[]) => void;
+
+  constructor(private readonly deps: ContentAppDeps) {
+    this.log = deps.log ?? (() => undefined);
+  }
+
+  onChatChange(chat: ChatRef | null): void {
+    const prev = this.active;
+    if (prev) {
+      prev.backfill?.abort('chat switch');
+      if (prev.sent && prev.info) void this.post({ type: 'chatLeft', chatId: prev.info.chatId, reason: 'switch' });
+    }
+    this.active = chat
+      ? { chat, info: null, messages: new Map(), sent: false, excluded: false, backfill: null }
+      : null;
+    this.deps.badge.chatChanged(chat, chat ? (this.deps.getCard(chat.chatId)?.card ?? null) : null);
+  }
+
+  async onChatOpen(snapshot: OpenedSnapshot): Promise<void> {
+    const entry = this.active;
+    if (!entry || entry.chat !== snapshot.chat) return;
+    const { chat } = entry;
+    const info: ChatInfo = {
+      chatId: chat.chatId,
+      platform: this.deps.platform,
+      contactName: chat.contactName,
+      isGroup: snapshot.isGroup,
+    };
+    entry.info = info;
+    for (const m of snapshot.messages) entry.messages.set(m.id, m);
+    this.deps.badge.chatOpened(chat, snapshot.messages, snapshot.problem);
+
+    const settings = this.deps.getSettings();
+    if (snapshot.isGroup && !settings.includeGroups) {
+      entry.excluded = true;
+      this.deps.badge.setHidden(chat, true);
+      this.log('group chat: badge hidden, not analysed (enable "Include group chats" to change)');
+      return;
+    }
+    if (snapshot.problem) return; // don't feed a misread chat into analysis
+
+    const status = await this.request({ type: 'getChatStatus', chatId: info.chatId });
+    if (status) this.applyStatus(entry, status);
+
+    let backfilled = false;
+    const hasCard = !!(status?.card ?? this.deps.getCard(info.chatId));
+    if (!hasCard && !status?.backfilled && settings.readHistory && entry === this.active) {
+      const backfill = this.deps.createBackfill();
+      if (backfill) {
+        entry.backfill = backfill;
+        this.deps.badge.setBackfilling(chat, true);
+        const result = await backfill.run();
+        entry.backfill = null;
+        this.deps.badge.setBackfilling(chat, false);
+        backfilled = result.outcome !== 'aborted';
+        this.log(`history backfill: ${result.outcome}${result.abortReason ? ` (${result.abortReason})` : ''}, ${entry.messages.size} messages`);
+      }
+    }
+
+    const opened = await this.request({ type: 'chatOpened', chat: info, messages: [...entry.messages.values()], backfilled });
+    entry.sent = true;
+    if (opened) this.applyStatus(entry, opened);
+
+    // Left while backfilling: the chat was never "left" from the background's point of view.
+    if (entry !== this.active) void this.post({ type: 'chatLeft', chatId: info.chatId, reason: 'switch' });
+    else if (this.deps.isHidden()) void this.post({ type: 'chatLeft', chatId: info.chatId, reason: 'hidden' });
+  }
+
+  async onMessages(chat: ChatRef, messages: Message[]): Promise<void> {
+    const entry = this.active;
+    if (!entry || entry.chat !== chat) return;
+    for (const m of messages) entry.messages.set(m.id, m);
+    this.deps.badge.messagesAdded(chat, messages);
+    if (!entry.sent || entry.excluded || !entry.info) return; // held until chatOpened (e.g. during backfill)
+    const status = await this.request({ type: 'newMessages', chat: entry.info, messages });
+    if (status) this.applyStatus(entry, status);
+  }
+
+  async onVisibilityChange(hidden: boolean): Promise<void> {
+    const entry = this.active;
+    if (!entry) return;
+    if (hidden) {
+      entry.backfill?.abort('tab hidden');
+      if (entry.sent && entry.info) await this.post({ type: 'chatLeft', chatId: entry.info.chatId, reason: 'hidden' });
+    } else if (entry.sent && entry.info && !entry.excluded) {
+      const status = await this.request({ type: 'chatOpened', chat: entry.info, messages: [...entry.messages.values()], backfilled: false });
+      if (status) this.applyStatus(entry, status);
+    }
+  }
+
+  onPageHide(): void {
+    const entry = this.active;
+    entry?.backfill?.abort('page closed');
+    if (entry?.sent && entry.info) void this.post({ type: 'chatLeft', chatId: entry.info.chatId, reason: 'closed' });
+  }
+
+  /** Status pushed by the background after an analysis. */
+  onStatus(status: ChatStatus): void {
+    const entry = this.active;
+    if (entry?.info?.chatId === status.chatId) this.applyStatus(entry, status);
+  }
+
+  /** A card changed in storage (analysis finished, or data deleted). */
+  onCardChanged(chatId: string, card: StoredCard | null): void {
+    const entry = this.active;
+    if (entry && entry.chat.chatId === chatId) {
+      this.deps.badge.setCard(entry.chat, card?.card ?? null);
+      if (!card) this.deps.badge.setPending(entry.chat, 0);
+    }
+  }
+
+  onSettingsChanged(settings: Settings): void {
+    this.deps.badge.setEnabled(settings.showBadge);
+    const entry = this.active;
+    if (entry?.info?.isGroup) this.deps.badge.setHidden(entry.chat, !settings.includeGroups);
+  }
+
+  private applyStatus(entry: ActiveChat, status: ChatStatus): void {
+    if (entry !== this.active) return;
+    if (status.card) this.deps.badge.setCard(entry.chat, status.card.card);
+    this.deps.badge.setPending(entry.chat, status.pendingCount);
+  }
+
+  private async post(msg: ToBackground): Promise<unknown> {
+    try {
+      return await this.deps.send(msg);
+    } catch (error) {
+      this.log(`could not reach the background (${msg.type})`, error); // e.g. extension reloaded
+      return null;
+    }
+  }
+
+  private async request(msg: ToBackground): Promise<ChatStatus | null> {
+    const parsed = ChatStatusSchema.safeParse(await this.post(msg));
+    return parsed.success ? parsed.data : null;
+  }
+}
