@@ -18,7 +18,8 @@ export default defineConfig({
     // Permissions are added only when a phase needs them.
     // storage: settings (Phase 2), cards + session buffer (Phase 3).
     // alarms: idle / deferred analysis timers that survive service-worker restarts (Phase 3).
-    permissions: ['storage', 'alarms'],
+    // offscreen: hosts Chrome's on-device Prompt API, which service workers can't use (Phase 4).
+    permissions: ['storage', 'alarms', 'offscreen'],
     action: {
       default_title: 'Chat Mood',
     },

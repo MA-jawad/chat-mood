@@ -1,4 +1,5 @@
 import { StubAnalyzer } from '@/analysis/stub-analyzer';
+import { AiAnalyzerSource, createAiHost } from '@/background/ai-host';
 import { alarmScheduler, chatIdFromAlarm } from '@/background/alarm-scheduler';
 import { ChatService } from '@/background/chat-service';
 import { deleteAllData } from '@/background/delete-all';
@@ -7,9 +8,10 @@ import { ToBackground, type ToContent } from '@/lib/protocol';
 import { getSettings } from '@/lib/settings';
 
 export default defineBackground(() => {
+  // Gemini Nano (on-device) when the model is available; the labelled stub otherwise.
+  const analyzers = new AiAnalyzerSource(createAiHost(self), new StubAnalyzer());
   const service = new ChatService({
-    // Phase 3: heuristics only. Phase 4 replaces this with the on-device model.
-    analyzer: new StubAnalyzer(),
+    analyzer: analyzers,
     scheduler: alarmScheduler,
     getSettings,
     debug: { saveMessages: saveDebugMessages, saveRun: saveDebugRun },
@@ -36,6 +38,12 @@ export default defineBackground(() => {
       case 'deleteAllData':
         await deleteAllData();
         return { ok: true };
+      case 'reanalyse':
+        return service.reanalyse(msg.chat, msg.messages, tabId);
+      case 'reanalyseStubCards':
+        return service.reanalyseStubCards();
+      case 'getAiStatus':
+        return analyzers.status(msg.refresh);
     }
   }
 

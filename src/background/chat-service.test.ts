@@ -19,7 +19,7 @@ const group: ChatInfo = { chatId: 'wa:name:family', platform: 'whatsapp', contac
 let now: number;
 let settings: Settings;
 let timers: Map<string, number>;
-let notified: { tabId: number; pending: number; mood: string | undefined }[];
+let notified: { tabId: number; pending: number; mood: string | undefined; analysing: boolean; error: string | null }[];
 let service: ChatService;
 
 const scheduler: Scheduler = {
@@ -46,7 +46,13 @@ function makeService(analyzer: Analyzer = new StubAnalyzer()) {
     now: () => now,
     debug: { saveMessages: saveDebugMessages, saveRun: saveDebugRun },
     notifyTab: (tabId, status) =>
-      void notified.push({ tabId, pending: status.pendingCount, mood: status.card?.card.mood }),
+      void notified.push({
+        tabId,
+        pending: status.pendingCount,
+        mood: status.card?.card.mood,
+        analysing: status.analysing,
+        error: status.error,
+      }),
   });
 }
 
@@ -199,7 +205,10 @@ describe('triggers', () => {
   it('notifies the chat tab after analysis', async () => {
     await service.chatOpened(chat, [msg('thanks a lot')], false, 3);
     await service.chatLeft(chat.chatId, 'hidden', 3);
-    expect(notified).toEqual([{ tabId: 3, pending: 0, mood: 'grateful' }]);
+    expect(notified).toEqual([
+      { tabId: 3, pending: 1, mood: undefined, analysing: true, error: null }, // "Analysing…"
+      { tabId: 3, pending: 0, mood: 'grateful', analysing: false, error: null },
+    ]);
   });
 });
 
@@ -272,5 +281,117 @@ describe('backfill flag and delete all', () => {
     expect(await getBuffer(chat.chatId)).toBeNull();
     expect(await readDebugData()).toEqual({ messages: [], runs: [] });
     expect(await fakeBrowser.storage.local.get(null)).toEqual({});
+  });
+});
+
+describe('on-device AI (Phase 4)', () => {
+  const ai = () => ({
+    name: 'gemini-nano',
+    model: 'Gemini Nano · Chrome 148',
+    analyze: vi.fn<Analyzer['analyze']>(async () => ({
+      emoji: '😫',
+      mood: 'stressed',
+      oneLiner: 'Ravi was stressed about results; you reassured him.',
+      summary: 'Ravi is worried about results.',
+      openLoop: 'results on Friday',
+      confidence: 'low' as const,
+    })),
+  });
+
+  it('uses whatever analyzer the source picks, and stores analyzer + model + AI fields', async () => {
+    const nano = ai();
+    let current: Analyzer = new StubAnalyzer();
+    service = new ChatService({
+      analyzer: { current: async () => current },
+      scheduler,
+      getSettings: async () => settings,
+      now: () => now,
+    });
+    await service.chatOpened(chat, [msg('a')], false, 1);
+    await service.chatLeft(chat.chatId, 'switch', 1);
+    expect((await getStoredCard(chat.chatId))?.analyzer).toBe('stub');
+
+    current = nano;
+    now += MIN;
+    await service.chatOpened(chat, [msg('b')], false, 1);
+    await service.chatLeft(chat.chatId, 'switch', 1);
+    const stored = await getStoredCard(chat.chatId);
+    expect(stored).toMatchObject({ analyzer: 'gemini-nano', model: 'Gemini Nano · Chrome 148' });
+    expect(stored?.card).toMatchObject({ emoji: '😫', openLoop: 'results on Friday', confidence: 'low' });
+    expect(stored?.card.oneLiner).not.toMatch(/\[stub\]/);
+    // The stub's summary is not passed to the model as memory.
+    expect(nano.analyze.mock.calls[0]![0].previousCard).toBeNull();
+  });
+
+  it('passes the previous summary when the same analyzer wrote it', async () => {
+    const nano = ai();
+    service = makeService(nano);
+    await service.chatOpened(chat, [msg('a')], false, 1);
+    await service.chatLeft(chat.chatId, 'switch', 1);
+    now += MIN;
+    await service.chatOpened(chat, [msg('b')], false, 1);
+    await service.chatLeft(chat.chatId, 'switch', 1);
+    expect(nano.analyze.mock.calls[1]![0].previousCard?.summary).toBe('Ravi is worried about results.');
+  });
+
+  it('keeps the previous card and reports the error when analysis fails', async () => {
+    const nano = ai();
+    service = makeService(nano);
+    await service.chatOpened(chat, [msg('a')], false, 1);
+    await service.chatLeft(chat.chatId, 'switch', 1);
+    const before = await getStoredCard(chat.chatId);
+
+    nano.analyze.mockRejectedValueOnce(new Error('On-device analysis failed: bad JSON'));
+    now += MIN;
+    await service.chatOpened(chat, [msg('b')], false, 1);
+    await service.chatLeft(chat.chatId, 'switch', 1);
+    expect(await getStoredCard(chat.chatId)).toEqual(before);
+    const status = await service.getStatus(chat.chatId);
+    expect(status).toMatchObject({ pendingCount: 1, analysing: false, error: 'On-device analysis failed: bad JSON' });
+
+    // The next success clears the error.
+    now += MIN;
+    await service.timerFired(chat.chatId);
+    expect((await service.getStatus(chat.chatId)).error).toBeNull();
+  });
+
+  it('re-analyse: fresh (no memory), uses the on-screen messages, ignores the rate limit', async () => {
+    const nano = ai();
+    service = makeService(nano);
+    const onScreen = [msg('a', 'them', now - 5 * MIN), msg('b', 'me', now - 4 * MIN)];
+    await service.chatOpened(chat, onScreen, false, 1);
+    await service.chatLeft(chat.chatId, 'switch', 1);
+    now += 1000; // well inside 30 s
+    const status = await service.reanalyse(chat, onScreen, 1);
+    expect(nano.analyze).toHaveBeenCalledTimes(2);
+    const input = nano.analyze.mock.calls[1]![0];
+    expect(input.previousCard).toBeNull();
+    expect(input.sessions.flatMap((s) => s.messages.map((m) => m.text))).toEqual(['a', 'b']);
+    expect(status.card?.analysedUpTo.messageId).toBe(onScreen[1]!.id);
+  });
+
+  it('"Re-analyse all stub cards" flags stub cards only when the AI is ready', async () => {
+    await service.chatOpened(chat, [msg('a')], false, 1); // stub analyzer
+    await service.chatLeft(chat.chatId, 'switch', 1);
+    expect(await service.reanalyseStubCards()).toEqual({ marked: 0, aiReady: false });
+
+    const svc = new ChatService({
+      analyzer: { current: async () => ai() },
+      scheduler,
+      getSettings: async () => settings,
+      now: () => now,
+      notifyTab: (tabId, status) =>
+        void notified.push({ tabId, pending: status.pendingCount, mood: status.card?.card.mood, analysing: false, error: null }),
+    });
+    await svc.chatOpened(chat, [], false, 4); // chat open in tab 4
+    notified = [];
+    expect(await svc.reanalyseStubCards()).toEqual({ marked: 1, aiReady: true });
+    expect((await getStoredCard(chat.chatId))?.needsReanalysis).toBe(true);
+    expect(notified.map((n) => n.tabId)).toEqual([4]);
+    expect(await svc.reanalyseStubCards()).toEqual({ marked: 0, aiReady: true }); // already flagged
+
+    await svc.reanalyse(chat, [msg('b')], 4);
+    expect(await getStoredCard(chat.chatId)).toMatchObject({ analyzer: 'gemini-nano' });
+    expect((await getStoredCard(chat.chatId))?.needsReanalysis).toBeUndefined();
   });
 });

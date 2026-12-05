@@ -8,8 +8,8 @@
 import type { Analyzer } from '@/analysis/analyzer';
 import { CONFIG } from '@/lib/config';
 import { emptyBuffer, getBuffer, getTabChats, saveBuffer, setTabChat, type ChatBuffer } from '@/lib/buffer-store';
-import { getStoredCard, saveStoredCard } from '@/lib/card-store';
-import type { ChatLeftReason, ChatStatus } from '@/lib/protocol';
+import { getStoredCard, listStoredCards, saveStoredCard } from '@/lib/card-store';
+import type { ChatLeftReason, ChatStatus, ReanalyseStubResult } from '@/lib/protocol';
 import type { ChatInfo, Message, StoredCard } from '@/lib/schemas';
 import { isUnanalysed, mergeMessages, sortMessages, splitSessions } from '@/lib/sessions';
 import type { Settings } from '@/lib/settings';
@@ -22,8 +22,15 @@ export interface Scheduler {
   cancel(chatId: string): Promise<void> | void;
 }
 
+/** Picks the analyzer for each run (on-device AI when ready, otherwise the stub). */
+export interface AnalyzerSource {
+  current(): Promise<Analyzer>;
+}
+
+export const STUB_ANALYZER_NAME = 'stub';
+
 export interface ChatServiceDeps {
-  analyzer: Analyzer;
+  analyzer: Analyzer | AnalyzerSource;
   scheduler: Scheduler;
   getSettings(): Promise<Settings>;
   now?: () => number;
@@ -67,7 +74,14 @@ export class ChatService {
 
   async getStatus(chatId: string): Promise<ChatStatus> {
     const [card, buffer] = await Promise.all([getStoredCard(chatId), getBuffer(chatId)]);
-    return { chatId, card, pendingCount: buffer?.messages.length ?? 0, backfilled: buffer?.backfilled ?? false };
+    return {
+      chatId,
+      card,
+      pendingCount: buffer?.messages.length ?? 0,
+      backfilled: buffer?.backfilled ?? false,
+      analysing: this.running.has(chatId),
+      error: buffer?.lastError ?? null,
+    };
   }
 
   async chatOpened(chat: ChatInfo, messages: Message[], backfilled: boolean, tabId: number | null): Promise<ChatStatus> {
@@ -92,6 +106,34 @@ export class ChatService {
     const chatId = (await getTabChats())[String(tabId)];
     await setTabChat(tabId, null);
     if (chatId) await this.trigger(chatId, 'closed');
+  }
+
+  /**
+   * "Re-analyse" from the badge: analyse from scratch (no earlier memory) using the messages read
+   * in the open chat plus anything buffered. User-initiated, so not rate-limited.
+   */
+  async reanalyse(chat: ChatInfo, messages: Message[], tabId: number | null): Promise<ChatStatus> {
+    if (tabId !== null) await setTabChat(tabId, chat.chatId);
+    if (!(await this.allowed(chat))) return this.getStatus(chat.chatId);
+    await this.mutex.run(chat.chatId, async () => {
+      if (!(await getBuffer(chat.chatId))) await saveBuffer(emptyBuffer(chat));
+    });
+    await this.analyse(chat.chatId, { extra: messages, fresh: true });
+    return this.getStatus(chat.chatId);
+  }
+
+  /** Popup: flag stub cards so each is re-analysed the next time its chat is open. */
+  async reanalyseStubCards(): Promise<ReanalyseStubResult> {
+    const analyzer = await this.pickAnalyzer();
+    if (analyzer.name === STUB_ANALYZER_NAME) return { marked: 0, aiReady: false };
+    let marked = 0;
+    for (const stored of await listStoredCards()) {
+      if (stored.analyzer !== STUB_ANALYZER_NAME || stored.needsReanalysis) continue;
+      const updated = await saveStoredCard({ ...stored, needsReanalysis: true });
+      marked++;
+      await this.notifyTabs(updated.card.chatId, await this.getStatus(updated.card.chatId)); // open chats act now
+    }
+    return { marked, aiReady: true };
   }
 
   async timerFired(chatId: string): Promise<void> {
@@ -162,25 +204,56 @@ export class ChatService {
     return 'run';
   }
 
-  private async analyse(chatId: string): Promise<void> {
+  private async pickAnalyzer(): Promise<Analyzer> {
+    const a = this.deps.analyzer;
+    return 'current' in a ? a.current() : a;
+  }
+
+  /**
+   * Run one analysis. `extra`: more messages to include (re-analyse). `fresh`: ignore the previous
+   * card's summary. On failure the previous card is kept and the error is reported to the tab.
+   */
+  private async analyse(chatId: string, opts: { extra?: Message[]; fresh?: boolean } = {}): Promise<void> {
     if (this.running.has(chatId)) return;
     this.running.add(chatId);
     try {
       const buffer = await getBuffer(chatId);
-      if (!buffer || !buffer.messages.length) return;
+      if (!buffer) return;
+      const pool = opts.extra
+        ? mergeMessages(buffer.messages, opts.extra.filter((m) => m.chatId === chatId), this.cfg.bufferCap).messages
+        : buffer.messages;
+      if (!pool.length) return;
+
+      const analyzer = await this.pickAnalyzer();
+      await this.notifyTabs(chatId, await this.getStatus(chatId)); // "Analysing…"
       const previous = await getStoredCard(chatId);
-      const messages = sortMessages(buffer.messages);
+      const messages = sortMessages(pool);
       const last = messages[messages.length - 1]!;
+      // A summary is only useful memory for the analyzer that wrote it (stub summaries are noise to the model).
+      const memory = !opts.fresh && previous && previous.analyzer === analyzer.name ? previous.card : null;
       const input = {
         contactName: buffer.chat.contactName,
-        previousCard: previous?.card ?? null,
+        previousCard: memory,
         sessions: splitSessions(messages, this.cfg.sessionGapMs),
       };
-      const output = await this.deps.analyzer.analyze(input);
+      const started = this.now();
+      const output = await analyzer.analyze(input);
       const now = this.now();
+      console.log(`[Chat Mood] analysis of ${chatId} by ${analyzer.name} took ${now - started} ms (${messages.length} messages)`);
 
-      const sameMinute = messages.filter((m) => m.timestamp === last.timestamp).map((m) => m.id);
-      const carried = previous?.analysedUpTo.timestamp === last.timestamp ? previous.analysedUpTo.idsAtTimestamp : [];
+      const upTo =
+        previous && previous.analysedUpTo.timestamp > last.timestamp
+          ? previous.analysedUpTo // re-analysis of older messages never moves analysedUpTo back
+          : {
+              messageId: last.id,
+              timestamp: last.timestamp,
+              idsAtTimestamp: [
+                ...new Set([
+                  ...(previous?.analysedUpTo.timestamp === last.timestamp ? previous.analysedUpTo.idsAtTimestamp : []),
+                  ...messages.filter((m) => m.timestamp === last.timestamp).map((m) => m.id),
+                ]),
+              ],
+            };
       const stored: StoredCard = {
         card: {
           chatId,
@@ -190,43 +263,38 @@ export class ChatService {
           mood: output.mood,
           oneLiner: output.oneLiner,
           summary: output.summary,
-          lastMessageId: last.id,
+          openLoop: output.openLoop ?? null,
+          confidence: output.confidence ?? null,
+          lastMessageId: upTo.messageId,
           updatedAt: now,
         },
-        analysedUpTo: {
-          messageId: last.id,
-          timestamp: last.timestamp,
-          idsAtTimestamp: [...new Set([...carried, ...sameMinute])],
-        },
-        analyzer: this.deps.analyzer.name,
+        analysedUpTo: upTo,
+        analyzer: analyzer.name,
+        model: analyzer.model ?? null,
       };
       await saveStoredCard(stored);
 
       const analysedIds = new Set(messages.map((m) => m.id));
-      const remaining = await this.mutex.run(chatId, async () => {
+      await this.mutex.run(chatId, async () => {
         const b = (await getBuffer(chatId)) ?? buffer;
         b.messages = b.messages.filter((m) => !analysedIds.has(m.id) && isUnanalysed(m, stored.analysedUpTo));
         b.lastAnalysedAt = now;
         b.deferredUntil = null;
+        b.lastError = null;
         await saveBuffer(b);
         await this.scheduleTimer(b);
-        return b;
       });
 
       if ((await this.deps.getSettings()).debugMode) {
-        await this.deps.debug?.saveRun({ chatId, at: now, analyzer: this.deps.analyzer.name, input, output });
+        await this.deps.debug?.saveRun({ chatId, at: now, analyzer: analyzer.name, input, output });
       }
-      await this.notifyTabs(chatId, {
-        chatId,
-        card: await getStoredCard(chatId),
-        pendingCount: remaining.messages.length,
-        backfilled: remaining.backfilled,
-      });
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       console.error('[Chat Mood] analysis failed for', chatId, error);
       await this.mutex.run(chatId, async () => {
         const b = await getBuffer(chatId);
         if (!b) return;
+        b.lastError = message;
         b.lastAnalysedAt = this.now(); // back off for one interval instead of retrying in a loop
         b.deferredUntil = this.now() + this.cfg.minIntervalMs;
         await saveBuffer(b);
@@ -235,6 +303,7 @@ export class ChatService {
     } finally {
       this.running.delete(chatId);
     }
+    await this.notifyTabs(chatId, await this.getStatus(chatId));
   }
 
   private async notifyTabs(chatId: string, status: ChatStatus): Promise<void> {

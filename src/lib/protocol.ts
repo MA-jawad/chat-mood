@@ -16,6 +16,12 @@ export const ToBackground = z.discriminatedUnion('type', [
   z.object({ type: z.literal('getChatStatus'), chatId: z.string().min(1) }),
   /** Popup: delete cards, buffers, timers and debug data. */
   z.object({ type: z.literal('deleteAllData') }),
+  /** Badge "Re-analyse": analyse again from the messages read in the open chat. */
+  z.object({ type: z.literal('reanalyse'), chat: ChatInfo, messages: z.array(Message) }),
+  /** Popup: mark every stub card for re-analysis the next time its chat is open. */
+  z.object({ type: z.literal('reanalyseStubCards') }),
+  /** Popup: where analysis runs and whether the on-device model is ready. */
+  z.object({ type: z.literal('getAiStatus'), refresh: z.boolean().default(false) }),
 ]);
 export type ToBackground = z.infer<typeof ToBackground>;
 
@@ -26,7 +32,28 @@ export const ChatStatus = z.object({
   pendingCount: z.number().int().nonnegative(),
   /** History backfill already ran for this chat in this browser session. */
   backfilled: z.boolean(),
+  /** An analysis is running right now. */
+  analysing: z.boolean().default(false),
+  /** Why the last analysis failed (cleared by the next success). */
+  error: z.string().nullable().default(null),
 });
 export type ChatStatus = z.infer<typeof ChatStatus>;
+
+export const AiAvailability = z.enum(['unavailable', 'downloadable', 'downloading', 'available', 'no-api']);
+export type AiAvailability = z.infer<typeof AiAvailability>;
+
+export const AiStatus = z.object({
+  /** Where the Prompt API would run. */
+  where: z.enum(['service-worker', 'offscreen']),
+  availability: AiAvailability,
+  /** Analyzer used for new cards right now. */
+  analyzer: z.enum(['gemini-nano', 'stub']),
+  model: z.string().nullable(),
+  reason: z.string(),
+});
+export type AiStatus = z.infer<typeof AiStatus>;
+
+export const ReanalyseStubResult = z.object({ marked: z.number().int(), aiReady: z.boolean() });
+export type ReanalyseStubResult = z.infer<typeof ReanalyseStubResult>;
 
 export type ToContent = { type: 'chatStatus'; status: ChatStatus };

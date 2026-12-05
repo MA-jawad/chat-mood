@@ -18,6 +18,8 @@ export interface ChatBuffer {
   deferredUntil: number | null;
   /** History backfill already ran for this chat in this browser session. */
   backfilled: boolean;
+  /** Why the last analysis failed; cleared by the next success. */
+  lastError?: string | null;
 }
 
 export const BUFFER_KEY_PREFIX = 'buffer:';
