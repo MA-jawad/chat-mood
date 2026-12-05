@@ -20,6 +20,8 @@ export interface MockOptions {
   params?: LanguageModelParams | null;
   /** create() throws this many times first. */
   createFailures?: number;
+  /** downloadprogress `loaded` values emitted during create(). */
+  downloadSteps?: number[];
 }
 
 export interface MockLog {
@@ -79,6 +81,11 @@ export function mockLanguageModel(opts: MockOptions = {}): { lm: LanguageModelSt
     },
     async create(options = {}) {
       log.creates.push(options);
+      if (opts.downloadSteps && options.monitor) {
+        const listeners: ((e: { loaded: number }) => void)[] = [];
+        options.monitor({ addEventListener: (_type: string, l: (e: { loaded: number }) => void) => void listeners.push(l) } as never);
+        for (const loaded of opts.downloadSteps) for (const l of listeners) l({ loaded });
+      }
       if (createFailures > 0) {
         createFailures--;
         throw new Error('mock: create failed');

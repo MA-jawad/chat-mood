@@ -5,6 +5,7 @@ import { formatDateTime } from '@/lib/format';
 import type { ToBackground } from '@/lib/protocol';
 import type { StoredCard } from '@/lib/schemas';
 import { getSettings, updateSettings, watchSettings, type Settings } from '@/lib/settings';
+import { AiSection } from './AiSection';
 
 interface ToggleProps {
   label: string;
@@ -50,7 +51,7 @@ function CardList({ cards }: { cards: StoredCard[] }) {
   }
   return (
     <ul className="max-h-56 overflow-y-auto py-1" data-testid="card-list">
-      {cards.map(({ card }) => (
+      {cards.map(({ card, analyzer }) => (
         <li key={card.chatId} className="flex items-start gap-2 py-1.5">
           <span className="text-lg leading-6">{card.emoji}</span>
           <span className="min-w-0 flex-1">
@@ -61,6 +62,7 @@ function CardList({ cards }: { cards: StoredCard[] }) {
             <span className="block truncate text-xs text-gray-600 dark:text-gray-300" title={card.oneLiner}>
               {card.oneLiner}
             </span>
+            <span className="block text-[10px] text-gray-400">{analyzer === 'stub' ? 'stub heuristics' : 'on-device AI'}</span>
           </span>
         </li>
       ))}
@@ -159,6 +161,8 @@ export function App() {
           onChange={(debugMode) => set({ debugMode })}
         />
       </div>
+
+      <AiSection cards={cards} />
 
       <h2 className="mt-3 text-sm font-semibold text-gray-900 dark:text-gray-100">Saved cards</h2>
       <CardList cards={cards} />
