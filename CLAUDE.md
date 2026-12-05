@@ -27,18 +27,38 @@ card store       chrome.storage.local (Card objects only)
 ```
 
 ## Layout
-- `src/entrypoints/`: WXT entrypoints (`whatsapp.content.ts`, later `background.ts` and `offscreen/`)
+- `src/entrypoints/`: WXT entrypoints (`whatsapp.content.ts`, `background.ts`, `popup/`, later `offscreen/`)
 - `src/adapters/<site>/`: one adapter per site; **all DOM selectors for a site live in `src/adapters/<site>/selectors.ts`**
 - `src/adapters/whatsapp/`: `selectors.ts` (all selectors), `parse.ts` (pure parsing, no DOM), `dom.ts` (read-only DOM reading + selector health check), `watcher.ts` (MutationObserver, chat switches, dedupe), `__fixtures__/` (fake-content HTML rebuilt from redacted dumps)
-- `src/lib/schemas.ts`: Zod schemas `Message` and `Card`
+- `src/lib/schemas.ts`: Zod schemas `Message`, `Card`, `AnalysedUpTo`, `StoredCard`, `ChatInfo`
+- `src/lib/config.ts`: tunables (session gap 3 h, buffer cap 300, count trigger 15, idle 2 min, min interval 30 s, summary ≤ 400 chars, backfill limits)
+- `src/lib/protocol.ts`: Zod message protocol content ⇄ background (`chatOpened`, `newMessages`, `chatLeft`, `getChatStatus`, `deleteAllData`; `chatStatus` push)
+- `src/lib/sessions.ts`: pure helpers: session split by gap, `isUnanalysed`, buffer merge + cap, backfill goal
+- `src/lib/card-store.ts`: `card:<chatId>` → `StoredCard` in `chrome.storage.local`; `CardCache` (in-memory mirror for synchronous lookup)
+- `src/lib/buffer-store.ts`: `buffer:<chatId>` (unanalysed messages) and `tabs` (tab → open chat) in `chrome.storage.session` (memory only, cleared on browser exit, not readable by content scripts)
+- `src/lib/debug-db.ts`: Dexie/IndexedDB `chat-mood-debug` (raw messages + analysis runs), written only in debug mode
+- `src/lib/export.ts`: debug export JSON
+- `src/analysis/`: `analyzer.ts` (interface `analyze({contactName, previousCard, sessions}) → {emoji, mood, oneLiner, summary}`, language-agnostic), `stub-analyzer.ts` (Phase 3 heuristics, labelled `[stub]`)
+- `src/background/`: `chat-service.ts` (buffering, triggers, analysis, per-chat mutex), `triggers.ts` (pure decisions), `alarm-scheduler.ts` (`chrome.alarms`), `delete-all.ts`
+- `src/content/`: `app.ts` (site-agnostic orchestrator: adapter events → background, backfill, badge), `backfill.ts` (history backfill scroller)
 - `src/lib/message-cache.ts`: in-memory per-chat dedupe by message id (never persisted)
-- `src/lib/settings.ts`: `showBadge` (default on) and `debugMode` (default off) in `chrome.storage.local` under `settings`
-- `src/ui/badge/`: `view.ts` (badge states: loading, placeholder, card, error → display), `Badge.tsx` (React), `badge.css` (Tailwind, injected into a closed shadow root), `mount.tsx` (shadow host, synchronous render), `controller.ts` (state + re-mount + theme, site-agnostic)
-- `src/entrypoints/popup/`: toolbar popup with the two settings toggles
+- `src/lib/settings.ts`: `showBadge` (on), `readHistory` (on), `includeGroups` (off), `debugMode` (off) in `chrome.storage.local` under `settings`
+- `src/ui/badge/`: `view.ts` (badge states: loading, backfill, placeholder, card + pending count, error → display), `Badge.tsx` (React), `badge.css` (Tailwind, injected into a closed shadow root), `mount.tsx` (shadow host, synchronous render), `controller.ts` (state + re-mount + theme, site-agnostic)
+- `src/entrypoints/popup/`: toolbar popup: four settings toggles, saved cards list, "Export debug data (JSON)", "Delete all Chat Mood data"
 
 ## Badge placement
 The badge host `<chat-mood-badge>` is inserted in normal flow right after the chat header inside `#main`, aligned right. It pushes the message panel down by its own height instead of overlaying it, so it never covers the header buttons, the input, or messages. `BadgeMount.reserveSpace()` measures the next sibling and grows the host's bottom margin by any overlap (WhatsApp can pull the panel up under the header), re-checked on render, resize (ResizeObserver) and page mutations. Chat switches are detected synchronously in the MutationObserver callback and rendered with `flushSync`, so the previous chat's badge is never painted. If WhatsApp drops the host on re-render, it is re-inserted on the next mutation batch.
 - `src/assets/tailwind.css`: Tailwind entry, injected into the badge's shadow root
+
+## Storage and analysis (Phase 3)
+- Raw messages live only in `chrome.storage.session` (`buffer:<chatId>`, deduped by id, capped at 300, removed once analysed) and, in debug mode only, in IndexedDB. `chrome.storage.local` holds only `settings` and `card:<chatId>` (`StoredCard` = Card + `analysedUpTo` {messageId, timestamp, idsAtTimestamp} + analyzer name).
+- Card `summary` (≤ 400 chars) is the rolling memory passed to the next analysis together with the new messages grouped into sessions (gap > 3 h starts a new session).
+- Triggers (only if messages newer than `analysedUpTo` exist): chat left, tab hidden or closed, 15 unanalysed messages, 2 min without new messages (alarm). At most once per 30 s per chat; earlier triggers are deferred to an alarm.
+- Timestamps have minute precision, so "newer than analysedUpTo" = later timestamp, or same timestamp with an id not in `idsAtTimestamp`.
+- Group chats (group-only avatar marker, or incoming sender names ≠ header name) get no badge and no analysis unless "Include group chats" is on.
+
+## History backfill
+The first time a chat with no card (and no earlier backfill) opens, and "Read history on first open" is on, the content script scrolls the message panel up until 2 sessions back, 80 messages, or 7 days (or chat start / 45 s timeout), then restores the scroll position exactly (bottom, or the same message at the same offset). The badge shows "📖 Reading history…". It stops immediately on user wheel/touch/key/pointer input, chat switch, or tab hide, and then does not restore (the user has taken over). Messages read meanwhile are held and sent in one `chatOpened`.
 
 ## WhatsApp Web DOM facts (verified 2026-12-05 from redacted dumps)
 - Class names are generated (`x1n2onr6`…) and unstable: select on `data-testid`, roles and `data-*` only.
@@ -50,8 +70,8 @@ The badge host `<chat-mood-badge>` is inserted in normal flow right after the ch
 - To re-verify selectors, use a redacted DOM-dump console snippet (structure only, text replaced by placeholders). Never paste raw chat HTML.
 
 ## Rules
-- **Read-only on chat sites.** Never send, click, type into, or modify anything on the page. The only DOM change allowed is mounting our own Shadow DOM badge host.
-- **Never save raw messages to disk**, except in a debug mode that is OFF by default. Only `Card`s are persisted.
+- **Read-only on chat sites.** Never send, click, type into, or modify anything on the page. The only DOM change allowed is mounting our own Shadow DOM badge host. **The single exception** is history backfill (see above): scrolling the message panel's `scrollTop` and restoring it. Nothing else may ever change the page.
+- **Never save raw messages to disk**, except in a debug mode that is OFF by default. Only `Card`s (and settings) are persisted in `chrome.storage.local`; unanalysed messages stay in `chrome.storage.session` (memory).
 - Keep each site's DOM selectors in one file: `src/adapters/<site>/selectors.ts`.
 - Add manifest permissions only when a phase needs them.
 - Work one phase at a time. Stop after each phase and wait for the user.
