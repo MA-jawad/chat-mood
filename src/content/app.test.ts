@@ -167,6 +167,7 @@ describe('ContentApp', () => {
   });
 
   it('group chats: hidden and nothing sent unless included', async () => {
+    settings.includeGroups = false;
     app.onChatChange(chatA);
     await open(chatA, [msg('m1')], true);
     expect(badge.setHidden).toHaveBeenCalledWith(chatA, true);

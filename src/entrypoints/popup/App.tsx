@@ -45,6 +45,37 @@ function Toggle({ label, description, checked, disabled, onChange }: ToggleProps
   );
 }
 
+/** "My names" for @mention detection in groups. Saved when the field loses focus or on Enter. */
+function MyNamesField({ value, disabled, onSave }: { value: string; disabled: boolean; onSave(value: string): void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const save = () => {
+    if (draft.trim() !== value) onSave(draft.trim());
+  };
+  return (
+    <label className="block py-2">
+      <span className="block text-sm font-medium text-gray-900 dark:text-gray-100">Your name in group @mentions</span>
+      <span className="block text-xs text-gray-500 dark:text-gray-400">
+        How others' @mentions of you appear, comma-separated (e.g. your name, your number). Stays on this device.
+      </span>
+      <input
+        type="text"
+        data-testid="my-names"
+        className="mt-1 w-full rounded-md border border-gray-300 px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+        value={draft}
+        maxLength={200}
+        disabled={disabled}
+        placeholder="e.g. Sam, +91 90000 00000"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') save();
+        }}
+      />
+    </label>
+  );
+}
+
 function CardList({ cards }: { cards: StoredCard[] }) {
   if (!cards.length) {
     return <p className="py-2 text-xs text-gray-500 dark:text-gray-400">No cards yet. Open a chat on WhatsApp Web.</p>;
@@ -148,11 +179,14 @@ export function App() {
         />
         <Toggle
           label="Include group chats"
-          description="Show the badge and analyse group chats too."
-          checked={settings?.includeGroups ?? false}
+          description="Show the badge and analyse group chats too (newest 80 messages, at most every 5 min; no history scrolling)."
+          checked={settings?.includeGroups ?? true}
           disabled={!settings}
           onChange={(includeGroups) => set({ includeGroups })}
         />
+        {(settings?.includeGroups ?? true) && (
+          <MyNamesField value={settings?.myNames ?? ''} disabled={!settings} onSave={(myNames) => set({ myNames })} />
+        )}
         <Toggle
           label="Debug mode"
           description="Also save raw messages on this device (IndexedDB) for evaluation."

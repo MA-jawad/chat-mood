@@ -6,6 +6,7 @@
 import type { ChatStatus, ToBackground } from '@/lib/protocol';
 import { ChatStatus as ChatStatusSchema } from '@/lib/protocol';
 import type { ChatInfo, Message, Platform, StoredCard } from '@/lib/schemas';
+import { markMentions, parseMyNames } from '@/lib/mentions';
 import type { Settings } from '@/lib/settings';
 import type { BackfillResult } from './backfill';
 
@@ -98,7 +99,7 @@ export class ContentApp {
       isGroup: snapshot.isGroup,
     };
     entry.info = info;
-    for (const m of snapshot.messages) entry.messages.set(m.id, m);
+    for (const m of this.mark(snapshot.messages)) entry.messages.set(m.id, m);
     this.deps.badge.chatOpened(chat, snapshot.messages, snapshot.problem);
 
     const settings = this.deps.getSettings();
@@ -115,7 +116,8 @@ export class ContentApp {
 
     let backfilled = false;
     const hasCard = !!(status?.card ?? this.deps.getCard(info.chatId));
-    if (!hasCard && !status?.backfilled && settings.readHistory && entry === this.active) {
+    // Groups skip history backfill: busy groups have long histories, and only recent messages matter.
+    if (!hasCard && !status?.backfilled && settings.readHistory && !info.isGroup && entry === this.active) {
       const backfill = this.deps.createBackfill();
       if (backfill) {
         entry.backfill = backfill;
@@ -140,10 +142,11 @@ export class ContentApp {
   async onMessages(chat: ChatRef, messages: Message[]): Promise<void> {
     const entry = this.active;
     if (!entry || entry.chat !== chat) return;
-    for (const m of messages) entry.messages.set(m.id, m);
-    this.deps.badge.messagesAdded(chat, messages);
+    const marked = this.mark(messages);
+    for (const m of marked) entry.messages.set(m.id, m);
+    this.deps.badge.messagesAdded(chat, marked);
     if (!entry.sent || entry.excluded || !entry.info) return; // held until chatOpened (e.g. during backfill)
-    const status = await this.request({ type: 'newMessages', chat: entry.info, messages });
+    const status = await this.request({ type: 'newMessages', chat: entry.info, messages: marked });
     if (status) this.applyStatus(entry, status);
   }
 
@@ -195,6 +198,11 @@ export class ContentApp {
     this.deps.badge.setEnabled(settings.showBadge);
     const entry = this.active;
     if (entry?.info?.isGroup) this.deps.badge.setHidden(entry.chat, !settings.includeGroups);
+  }
+
+  /** Flag messages that @mention me (names from settings). */
+  private mark(messages: Message[]): Message[] {
+    return markMentions(messages, parseMyNames(this.deps.getSettings().myNames));
   }
 
   private applyStatus(entry: ActiveChat, status: ChatStatus): void {

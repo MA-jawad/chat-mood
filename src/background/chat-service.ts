@@ -22,9 +22,11 @@ export interface Scheduler {
   cancel(chatId: string): Promise<void> | void;
 }
 
-/** Picks the analyzer for each run (on-device AI when ready, otherwise the stub). */
+export type ChatKind = 'direct' | 'group';
+
+/** Picks the analyzer for each run (on-device AI when ready, otherwise the stub), per chat kind. */
 export interface AnalyzerSource {
-  current(): Promise<Analyzer>;
+  current(kind?: ChatKind): Promise<Analyzer>;
 }
 
 export const STUB_ANALYZER_NAME = 'stub';
@@ -186,7 +188,7 @@ export class ChatService {
       pendingCount: buffer.messages.length,
       lastAnalysedAt: buffer.lastAnalysedAt,
       now: this.now(),
-      minIntervalMs: this.cfg.minIntervalMs,
+      minIntervalMs: this.intervalFor(buffer.chat),
     });
     if (decision.action === 'skip') return 'skip';
     if (decision.action === 'defer') {
@@ -204,9 +206,14 @@ export class ChatService {
     return 'run';
   }
 
-  private async pickAnalyzer(): Promise<Analyzer> {
+  private async pickAnalyzer(kind: ChatKind = 'direct'): Promise<Analyzer> {
     const a = this.deps.analyzer;
-    return 'current' in a ? a.current() : a;
+    return 'current' in a ? a.current(kind) : a;
+  }
+
+  /** At most one analysis per this interval: 30 s for one-to-one chats, 5 min for groups. */
+  private intervalFor(chat: ChatInfo): number {
+    return chat.isGroup ? this.cfg.group.minIntervalMs : this.cfg.minIntervalMs;
   }
 
   /**
@@ -224,22 +231,29 @@ export class ChatService {
         : buffer.messages;
       if (!pool.length) return;
 
-      const analyzer = await this.pickAnalyzer();
+      const isGroup = buffer.chat.isGroup;
+      const analyzer = await this.pickAnalyzer(isGroup ? 'group' : 'direct');
       await this.notifyTabs(chatId, await this.getStatus(chatId)); // "Analysing…"
       const previous = await getStoredCard(chatId);
       const messages = sortMessages(pool);
       const last = messages[messages.length - 1]!;
+      // Busy groups: only the newest messages are analysed; older buffered ones are dropped with them.
+      const analysed = isGroup ? messages.slice(-this.cfg.group.maxMessages) : messages;
+      if (analysed.length < messages.length) {
+        console.log(`[Chat Mood] group ${chatId}: analysing the newest ${analysed.length} of ${messages.length} messages`);
+      }
       // A summary is only useful memory for the analyzer that wrote it (stub summaries are noise to the model).
       const memory = !opts.fresh && previous && previous.analyzer === analyzer.name ? previous.card : null;
       const input = {
         contactName: buffer.chat.contactName,
         previousCard: memory,
-        sessions: splitSessions(messages, this.cfg.sessionGapMs),
+        sessions: splitSessions(analysed, this.cfg.sessionGapMs),
+        isGroup,
       };
       const started = this.now();
       const output = await analyzer.analyze(input);
       const now = this.now();
-      console.log(`[Chat Mood] analysis of ${chatId} by ${analyzer.name} took ${now - started} ms (${messages.length} messages)`);
+      console.log(`[Chat Mood] analysis of ${chatId} by ${analyzer.name} took ${now - started} ms (${analysed.length} messages)`);
 
       const upTo =
         previous && previous.analysedUpTo.timestamp > last.timestamp
@@ -296,7 +310,7 @@ export class ChatService {
         if (!b) return;
         b.lastError = message;
         b.lastAnalysedAt = this.now(); // back off for one interval instead of retrying in a loop
-        b.deferredUntil = this.now() + this.cfg.minIntervalMs;
+        b.deferredUntil = this.now() + this.intervalFor(b.chat);
         await saveBuffer(b);
         await this.scheduleTimer(b);
       });

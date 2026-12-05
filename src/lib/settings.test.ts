@@ -7,8 +7,8 @@ beforeEach(() => {
 });
 
 describe('settings', () => {
-  it('defaults: badge on, read history on, groups off, debug off', async () => {
-    expect(DEFAULT_SETTINGS).toEqual({ showBadge: true, readHistory: true, includeGroups: false, debugMode: false });
+  it('defaults: badge on, read history on, groups on, no names, debug off', async () => {
+    expect(DEFAULT_SETTINGS).toEqual({ showBadge: true, readHistory: true, includeGroups: true, myNames: '', debugMode: false });
     expect(await getSettings()).toEqual(DEFAULT_SETTINGS);
   });
 

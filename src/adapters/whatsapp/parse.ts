@@ -3,6 +3,7 @@
  * into plain RawItem objects, and these functions turn RawItems into Message objects.
  */
 import { Message, type Sender } from '@/lib/schemas';
+import { SELF_QUOTE_LABELS } from './selectors';
 
 export type DateOrder = 'dmy' | 'mdy' | 'ymd';
 
@@ -34,6 +35,8 @@ export interface RawRow {
   hasStatusIcon: boolean;
   /** Horizontal position of the bubble, or null if unknown (no layout). */
   align: 'left' | 'right' | null;
+  /** Author label of a quoted (replied-to) message, e.g. "You". */
+  quotedAuthor?: string | null;
 }
 
 export interface RawDivider {
@@ -314,6 +317,11 @@ export function messageText(text: string | null, hasMedia: boolean): string | nu
   return t || null;
 }
 
+/** A quoted message's author label is mine ("You"). */
+export function isSelfQuote(author: string | null | undefined): boolean {
+  return !!author && (SELF_QUOTE_LABELS as readonly string[]).includes(normalizeName(author));
+}
+
 /**
  * Turn page items (in DOM order) into Messages. Rows without a data-pre-plain-text timestamp
  * (e.g. media without caption) get their date from the nearest preceding date divider or
@@ -338,6 +346,9 @@ export function buildMessages(items: RawItem[], ctx: BuildContext): BuildResult 
   const otherSenders = new Set<string>();
   const contact = normalizeName(ctx.contactName);
   let currentDay: DayParts | null = null;
+  // Name of the sender of the current run of incoming messages. Only some bubbles carry
+  // data-pre-plain-text (media without a caption doesn't), so the run's name is carried forward.
+  let runSender: string | null = null;
 
   for (const item of items) {
     if (item.kind === 'divider') {
@@ -384,6 +395,9 @@ export function buildMessages(items: RawItem[], ctx: BuildContext): BuildResult 
       skipped['unknown-sender']++;
       continue;
     }
+    if (sender === 'me') runSender = null;
+    else if (pre?.senderName) runSender = pre.senderName;
+    else if (item.tail === 'in') runSender = null; // a new run whose sender we can't read
     if (sender === 'them' && pre?.senderName && normalizeName(pre.senderName) !== contact) {
       otherSenders.add(normalizeName(pre.senderName));
     }
@@ -395,6 +409,8 @@ export function buildMessages(items: RawItem[], ctx: BuildContext): BuildResult 
       sender,
       text,
       timestamp,
+      senderName: sender === 'them' ? runSender : null,
+      quotesMe: isSelfQuote(item.quotedAuthor) || undefined,
     });
     if (!parsed.success) {
       skipped.invalid++;

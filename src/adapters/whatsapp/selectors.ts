@@ -40,6 +40,11 @@ export const SELECTORS = {
     '[data-testid="forwarded-header"]',
     '[data-testid*="profile-picture"]',
   ],
+  /**
+   * Author label of a quoted (replied-to) message, e.g. "You" or "Asha Rao". Verified in the 1:1 dump:
+   * quoted-message > … > span[dir=auto] holds the author, and the quoted text is a selectable-text span.
+   */
+  quotedAuthor: ['[data-testid="quoted-message"] span[dir="auto"]:not([data-testid="selectable-text"])'],
   /** Time + delivery status at the bottom of a bubble. */
   msgMeta: ['[data-testid="msg-meta"]'],
   /** Bubble tail markers (only on the first bubble of a run). */
@@ -82,6 +87,9 @@ export const ICON_PATTERNS = {
 
 /** Delivery-status aria-labels (English UI). Secondary signal; icon titles are preferred. */
 export const STATUS_ARIA_LABELS = ['read', 'delivered', 'sent', 'pending'] as const;
+
+/** Author label WhatsApp shows on a quote of one of my own messages (English UI; lower-case). */
+export const SELF_QUOTE_LABELS = ['you'] as const;
 
 /** Max length of a non-message row's text for it to count as a date divider ("Today", "4/12/2026"). */
 export const DIVIDER_MAX_LENGTH = 40;

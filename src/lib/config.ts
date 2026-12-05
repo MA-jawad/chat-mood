@@ -14,6 +14,13 @@ export const CONFIG = {
   summaryMaxChars: 400,
   oneLinerMaxChars: 140,
   openLoopMaxChars: 120,
+  /** Limits for group chats (busy groups produce many messages). History backfill is skipped for groups. */
+  group: {
+    /** Analyse at most this many of the newest messages. */
+    maxMessages: 80,
+    /** At most one analysis per group per this interval. */
+    minIntervalMs: 5 * 60 * 1000,
+  },
   backfill: {
     /** Stop once this many most-recent sessions are fully loaded. */
     maxSessions: 2,

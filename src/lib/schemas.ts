@@ -20,6 +20,12 @@ export const Message = z.object({
   text: z.string(),
   /** Unix epoch milliseconds. */
   timestamp: z.number().int().nonnegative(),
+  /** Display name of the sender of an incoming message (from data-pre-plain-text). Needed in groups. */
+  senderName: z.string().nullable().optional(),
+  /** The message @mentions me (one of my names from settings). */
+  mentionsMe: z.boolean().optional(),
+  /** The message quotes (replies to) one of my messages. */
+  quotesMe: z.boolean().optional(),
 });
 export type Message = z.infer<typeof Message>;
 

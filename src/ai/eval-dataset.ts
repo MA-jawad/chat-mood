@@ -1,7 +1,8 @@
 /**
- * Built-in evaluation set: 16 SYNTHETIC conversations (invented people, no real chats) covering
- * happy, sad, angry, stressed, affectionate and neutral, in English, Hinglish and Tenglish.
- * Each has the mood we expect for the other person at the end of the conversation.
+ * Built-in evaluation set: 20 SYNTHETIC conversations (invented people and groups, no real chats):
+ * 16 one-to-one chats covering happy, sad, angry, stressed, affectionate and neutral, plus 4 group
+ * chats, in English, Hinglish and Tenglish. Each has the mood we expect (the other person's, or the
+ * group's overall vibe) at the end of the conversation.
  */
 import type { AnalyzerInput } from '@/analysis/analyzer';
 import type { Message } from '@/lib/schemas';
@@ -10,13 +11,27 @@ import type { Mood } from './moods';
 
 export type EvalLanguage = 'English' | 'Hinglish' | 'Tenglish';
 
+export interface LineFlags {
+  mentionsMe?: boolean;
+  quotesMe?: boolean;
+}
+
+/**
+ * [who, text, minutes after the start, flags]. who: "me", "them" (the contact, one-to-one chats),
+ * or a member's name (group chats).
+ */
+export type EvalLine = [string, string, number, LineFlags?];
+
 export interface EvalCase {
   id: string;
   language: EvalLanguage;
   expected: Mood;
+  /** Contact name, or the group's name. */
   contactName: string;
-  /** [who, text, minutes after the start] */
-  lines: ['me' | 'them', string, number][];
+  group?: boolean;
+  /** Something is waiting for me (a question or @mention): the model should return an openLoop. */
+  expectOpenLoop?: boolean;
+  lines: EvalLine[];
 }
 
 export const EVAL_CASES: EvalCase[] = [
@@ -216,18 +231,87 @@ export const EVAL_CASES: EvalCase[] = [
       ['them', 'Got it, thanks', 9],
     ],
   },
+  // ---- Group chats ----
+  {
+    id: 'grp-en-question',
+    language: 'English',
+    expected: 'busy',
+    contactName: 'Product Team',
+    group: true,
+    expectOpenLoop: true,
+    lines: [
+      ['Lena', 'Release is moved to Thursday, QA found two blockers', 0],
+      ['Omar', 'On it, fixing the login one now', 2],
+      ['Lena', 'Thanks. Still need the release notes', 5],
+      ['Lena', '@Me can you send the release notes draft by 6?', 6, { mentionsMe: true }],
+      ['Omar', 'Pushed the fix, running tests', 12],
+    ],
+  },
+  {
+    id: 'grp-hi-excited',
+    language: 'Hinglish',
+    expected: 'excited',
+    contactName: 'College Gang',
+    group: true,
+    lines: [
+      ['Aman', 'reunion fix ho gaya bhai, 20 tareek ko!!', 0],
+      ['Sneha', 'omg finally 😍 sab aa rahe ho na?', 1],
+      ['Me', 'main pakka aa raha hoon', 3],
+      ['Aman', 'venue bhi book kar diya, DJ bhi hoga 🎉', 4],
+      ['Sneha', 'kya baat hai, wait nahi ho raha', 5],
+    ],
+  },
+  {
+    id: 'grp-te-tense',
+    language: 'Tenglish',
+    expected: 'tense',
+    contactName: 'Family',
+    group: true,
+    lines: [
+      ['Lakshmi', 'function ki evaru ostunnaro inka cheppaledu', 0],
+      ['Ravi Teja', 'nenu already cheppanu, meere chudaledu', 2],
+      ['Lakshmi', 'prathi sari last minute lo ne cheptaru, naaku tension ga undi', 3],
+      ['Ravi Teja', 'enduku antha gattiga matladutunnav', 5],
+      ['Lakshmi', 'sare, meeru chusukondi', 6],
+    ],
+  },
+  {
+    id: 'grp-en-sad',
+    language: 'English',
+    expected: 'sad',
+    contactName: 'School Friends',
+    group: true,
+    lines: [
+      ['Nikhil', "Guys, Sara's dad passed away this morning", 0],
+      ['Fatima', "Oh no, that's heartbreaking 💔", 1],
+      ['Me', 'So sorry to hear this. Sara, we are all with you', 3],
+      ['Sara', 'Thank you all. It still does not feel real', 6],
+      ['Nikhil', 'Funeral is tomorrow at 11, I will share the address', 8],
+    ],
+  },
 ];
 
 const EVAL_START = new Date(2026, 11, 4, 20, 0).getTime();
 
 export function evalInput(c: EvalCase): AnalyzerInput {
-  const messages: Message[] = c.lines.map(([sender, text, minutes], i) => ({
-    id: `${c.id}-${i}`,
-    chatId: `eval:${c.id}`,
-    platform: 'whatsapp',
-    sender,
-    text,
-    timestamp: EVAL_START + minutes * 60_000,
-  }));
-  return { contactName: c.contactName, previousCard: null, sessions: splitSessions(messages, 3 * 60 * 60_000) };
+  const messages: Message[] = c.lines.map(([who, text, minutes, flags], i) => {
+    const me = who.toLowerCase() === 'me';
+    return {
+      id: `${c.id}-${i}`,
+      chatId: `eval:${c.id}`,
+      platform: 'whatsapp',
+      sender: me ? 'me' : 'them',
+      text,
+      timestamp: EVAL_START + minutes * 60_000,
+      senderName: me ? null : who === 'them' ? c.contactName : who,
+      ...(flags?.mentionsMe ? { mentionsMe: true } : {}),
+      ...(flags?.quotesMe ? { quotesMe: true } : {}),
+    };
+  });
+  return {
+    contactName: c.contactName,
+    previousCard: null,
+    sessions: splitSessions(messages, 3 * 60 * 60_000),
+    isGroup: !!c.group,
+  };
 }

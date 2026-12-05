@@ -186,6 +186,7 @@ export function readRow(row: Element, panel: Element | null = null): RawRow {
     tail: null,
     hasStatusIcon: false,
     align: null,
+    quotedAuthor: null,
   };
   if (base.virtualized) return base;
 
@@ -213,6 +214,7 @@ export function readRow(row: Element, panel: Element | null = null): RawRow {
   );
 
   const tail = query(row, 'outgoingMarker') ? 'out' : query(row, 'incomingMarker') ? 'in' : null;
+  const quotedAuthorEl = query(container, 'quotedAuthor');
 
   return {
     ...base,
@@ -224,6 +226,7 @@ export function readRow(row: Element, panel: Element | null = null): RawRow {
     tail,
     hasStatusIcon,
     align: readAlign(container, panel),
+    quotedAuthor: quotedAuthorEl ? extractText(quotedAuthorEl) || null : null,
   };
 }
 

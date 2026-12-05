@@ -8,7 +8,9 @@ export const Settings = z.object({
   /** The first time a chat without a card is opened, scroll up to read recent history. */
   readHistory: z.boolean().default(true),
   /** Show the badge and analyse group chats too. */
-  includeGroups: z.boolean().default(false),
+  includeGroups: z.boolean().default(true),
+  /** My name(s) as they appear in group @mentions, comma-separated (e.g. "Jawad, +91 90000 00000"). */
+  myNames: z.string().max(200).default(''),
   /** Debug mode: also save raw messages and analysis runs to IndexedDB for evaluation. */
   debugMode: z.boolean().default(false),
 });
@@ -21,12 +23,12 @@ const settingsItem = storage.defineItem<Partial<Settings>>('local:settings', { f
 /** Parse stored data, filling defaults and dropping invalid values. */
 export function normalizeSettings(raw: unknown): Settings {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const result = { ...DEFAULT_SETTINGS };
+  const result: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
     const parsed = Settings.shape[key].safeParse(obj[key]);
     if (parsed.success) result[key] = parsed.data;
   }
-  return result;
+  return result as Settings;
 }
 
 export async function getSettings(): Promise<Settings> {

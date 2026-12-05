@@ -236,7 +236,8 @@ describe('card store', () => {
 });
 
 describe('groups', () => {
-  it('skips group chats by default', async () => {
+  it('skips group chats when "Include group chats" is off', async () => {
+    settings.includeGroups = false;
     const status = await service.chatOpened(group, many(20).map((m) => ({ ...m, chatId: group.chatId })), false, 1);
     expect(status.pendingCount).toBe(0);
     expect(await getStoredCard(group.chatId)).toBeNull();

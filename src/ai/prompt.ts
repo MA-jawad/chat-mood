@@ -68,28 +68,30 @@ export function parseModelOutput(raw: string): ModelOutput | null {
   }
 }
 
-function time(ts: number): string {
+export function timeOf(ts: number): string {
   return formatDateTime(ts).slice(-5); // "hh:mm", 24-hour
 }
 
-function date(ts: number): string {
+export function dateOf(ts: number): string {
   return formatDateTime(ts).slice(0, 10); // "dd/mm/yyyy"
 }
 
-function oneLine(text: string): string {
+/** A message on one line ("
+" → " / "), cut at MESSAGE_MAX_CHARS. */
+export function oneLine(text: string): string {
   const flat = text.replace(/\s*\n\s*/g, ' / ').trim();
   return flat.length > MESSAGE_MAX_CHARS ? `${flat.slice(0, MESSAGE_MAX_CHARS - 1)}…` : flat;
 }
 
 export function formatMessage(m: Message, contactName: string): string {
-  return `[${time(m.timestamp)}] ${m.sender === 'me' ? 'Me' : contactName}: ${oneLine(m.text)}`;
+  return `[${timeOf(m.timestamp)}] ${m.sender === 'me' ? 'Me' : contactName}: ${oneLine(m.text)}`;
 }
 
 /** Sessions → transcript, each conversation headed by "--- new conversation, <date> ---". */
 export function formatTranscript(sessions: Session[], contactName: string): string {
   return sessions
     .filter((s) => s.messages.length)
-    .map((s) => [`--- new conversation, ${date(s.startedAt)} ---`, ...s.messages.map((m) => formatMessage(m, contactName))].join('\n'))
+    .map((s) => [`--- new conversation, ${dateOf(s.startedAt)} ---`, ...s.messages.map((m) => formatMessage(m, contactName))].join('\n'))
     .join('\n');
 }
 
@@ -177,6 +179,14 @@ Describe Dan's mood and the tone at the end of the most recent conversation. Rep
   },
 ];
 
+/** What differs between chat kinds: instructions, few-shots, prompt layout and output schema. */
+export interface PromptProfile {
+  readonly kind: 'direct' | 'group';
+  readonly schema: object;
+  initialPrompts(): LanguageModelMessage[];
+  buildPrompt(parts: PromptParts): string;
+}
+
 export function initialPrompts(): LanguageModelMessage[] {
   return [
     { role: 'system', content: SYSTEM_PROMPT },
@@ -186,3 +196,11 @@ export function initialPrompts(): LanguageModelMessage[] {
     ]),
   ];
 }
+
+/** One-to-one chats. */
+export const DIRECT_PROFILE: PromptProfile = {
+  kind: 'direct',
+  schema: RESPONSE_SCHEMA,
+  initialPrompts,
+  buildPrompt: buildUserPrompt,
+};

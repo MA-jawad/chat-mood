@@ -11,7 +11,7 @@ import { CONFIG } from '@/lib/config';
 import { clampText } from '@/lib/sessions';
 import { fitToBudget } from './fit';
 import { MOOD_EMOJI } from './moods';
-import { buildUserPrompt, initialPrompts, ONE_LINER_MAX, parseModelOutput, RESPONSE_SCHEMA, type ModelOutput } from './prompt';
+import { DIRECT_PROFILE, ONE_LINER_MAX, parseModelOutput, type ModelOutput, type PromptProfile } from './prompt';
 import {
   browserLabel,
   contextLeft,
@@ -47,6 +47,10 @@ export interface GeminiNanoOptions {
   idleMs?: number | null;
   now?: () => number;
   log?: (message: string) => void;
+  /** Prompt, few-shots and schema. Default: one-to-one chats. */
+  profile?: PromptProfile;
+  /** Analyzer name stored on cards. Default: "gemini-nano". */
+  name?: string;
 }
 
 export function toAnalyzerOutput(out: ModelOutput): AnalyzerOutput {
@@ -61,8 +65,9 @@ export function toAnalyzerOutput(out: ModelOutput): AnalyzerOutput {
 }
 
 export class GeminiNanoAnalyzer implements Analyzer {
-  readonly name = GEMINI_NANO;
+  readonly name: string;
   readonly model: string;
+  private readonly profile: PromptProfile;
   private readonly lm: LanguageModelStatic | null;
   private readonly now: () => number;
   private readonly log: (message: string) => void;
@@ -74,6 +79,8 @@ export class GeminiNanoAnalyzer implements Analyzer {
     this.now = opts.now ?? (() => performance.now());
     this.log = opts.log ?? ((m) => console.log(`[Chat Mood] ${m}`));
     this.model = `Gemini Nano · ${browserLabel()}`;
+    this.profile = opts.profile ?? DIRECT_PROFILE;
+    this.name = opts.name ?? GEMINI_NANO;
   }
 
   async availability(): Promise<Availability | 'no-api'> {
@@ -93,19 +100,25 @@ export class GeminiNanoAnalyzer implements Analyzer {
           session = await (await this.baseSession()).clone();
           const s = session;
           const budget = contextLeft(s) - OUTPUT_RESERVE_TOKENS;
+          const schema = this.profile.schema;
           const fitted = await fitToBudget(
             input.sessions,
             (sessions, omitted) =>
-              buildUserPrompt({ contactName: input.contactName, previousSummary: input.previousCard?.summary ?? null, sessions, omitted }),
-            (text) => measureTokens(s, text, { responseConstraint: RESPONSE_SCHEMA }),
+              this.profile.buildPrompt({
+                contactName: input.contactName,
+                previousSummary: input.previousCard?.summary ?? null,
+                sessions,
+                omitted,
+              }),
+            (text) => measureTokens(s, text, { responseConstraint: schema }),
             budget,
           );
-          const raw = await s.prompt(fitted.text, { responseConstraint: RESPONSE_SCHEMA });
+          const raw = await s.prompt(fitted.text, { responseConstraint: schema });
           const parsed = parseModelOutput(raw);
           if (parsed) {
             const ms = Math.round(this.now() - started);
             this.log(
-              `${GEMINI_NANO} analysed "${input.contactName}" in ${ms} ms (attempt ${attempt}, ` +
+              `${this.name} analysed "${input.contactName}" in ${ms} ms (attempt ${attempt}, ` +
                 `~${fitted.tokens} input tokens${fitted.omitted ? `, ${fitted.omitted} oldest messages left out` : ''})`,
             );
             return toAnalyzerOutput(parsed);
@@ -117,7 +130,7 @@ export class GeminiNanoAnalyzer implements Analyzer {
         } finally {
           session?.destroy();
         }
-        this.log(`${GEMINI_NANO} attempt ${attempt} failed: ${lastError}`);
+        this.log(`${this.name} attempt ${attempt} failed: ${lastError}`);
       }
       throw new AnalysisError(`On-device analysis failed: ${lastError}`, 2);
     } finally {
@@ -145,7 +158,7 @@ export class GeminiNanoAnalyzer implements Analyzer {
     const topK = params ? Math.min(SAMPLING.topK, params.maxTopK) : SAMPLING.topK;
     const temperature = params ? Math.min(SAMPLING.temperature, params.maxTemperature) : SAMPLING.temperature;
     // Extensions must set both topK and temperature, or neither.
-    return lm.create({ ...LANGUAGE_OPTIONS, initialPrompts: initialPrompts(), temperature, topK });
+    return lm.create({ ...LANGUAGE_OPTIONS, initialPrompts: this.profile.initialPrompts(), temperature, topK });
   }
 
   private resetBase(): void {

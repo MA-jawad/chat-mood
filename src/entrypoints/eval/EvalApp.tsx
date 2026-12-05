@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { matchOf, summarize, type EvalRow, type Match } from '@/ai/eval';
 import { EVAL_CASES, evalInput, type EvalCase } from '@/ai/eval-dataset';
 import { GeminiNanoAnalyzer } from '@/ai/gemini-nano-analyzer';
+import { GroupAnalyzer } from '@/ai/group-analyzer';
 import { availabilityReason, type Availability } from '@/ai/prompt-api';
 import type { AnalyzerOutput } from '@/analysis/analyzer';
 
@@ -19,6 +20,7 @@ const MARK: Record<Match, string> = { exact: '✅', close: '≈', miss: '❌', e
 
 export function EvalApp() {
   const analyzer = useMemo(() => new GeminiNanoAnalyzer({ idleMs: null }), []);
+  const groupAnalyzer = useMemo(() => new GroupAnalyzer({ idleMs: null }), []);
   const [availability, setAvailability] = useState<Availability | 'no-api' | null>(null);
   const [results, setResults] = useState<Record<string, Result>>({});
   const [running, setRunning] = useState<string | null>(null);
@@ -26,8 +28,11 @@ export function EvalApp() {
 
   useEffect(() => {
     void analyzer.availability().then(setAvailability);
-    return () => analyzer.dispose();
-  }, [analyzer]);
+    return () => {
+      analyzer.dispose();
+      groupAnalyzer.dispose();
+    };
+  }, [analyzer, groupAnalyzer]);
 
   const run = async () => {
     stop.current = false;
@@ -38,12 +43,15 @@ export function EvalApp() {
       const started = performance.now();
       let result: Result;
       try {
-        const output = await analyzer.analyze(evalInput(c));
+        const output = await (c.group ? groupAnalyzer : analyzer).analyze(evalInput(c));
         result = { output, latencyMs: Math.round(performance.now() - started), error: null };
       } catch (error) {
         result = { output: null, latencyMs: null, error: error instanceof Error ? error.message : String(error) };
       }
-      console.log(`[Chat Mood eval] ${c.id}: expected ${c.expected}, got ${result.output?.mood ?? 'error'} in ${result.latencyMs ?? '-'} ms`);
+      console.log(
+        `[Chat Mood eval] ${c.id}: expected ${c.expected}, got ${result.output?.mood ?? 'error'} in ${result.latencyMs ?? '-'} ms` +
+          (c.expectOpenLoop ? ` | open loop: ${result.output?.openLoop ?? 'MISSING'}` : ''),
+      );
       setResults((r) => ({ ...r, [c.id]: result }));
     }
     setRunning(null);
@@ -57,6 +65,8 @@ export function EvalApp() {
     latencyMs: results[c.id]!.latencyMs,
   }));
   const summary = summarize(rows);
+  const loopCases = EVAL_CASES.filter((c) => c.expectOpenLoop && results[c.id]?.output);
+  const loopsFound = loopCases.filter((c) => results[c.id]?.output?.openLoop).length;
 
   const exportJson = () => {
     const data = {
@@ -80,7 +90,8 @@ export function EvalApp() {
     <main className="mx-auto max-w-6xl p-6 font-sans text-sm text-gray-900 dark:text-gray-100">
       <h1 className="text-xl font-semibold">Chat Mood · Eval</h1>
       <p className="mt-1 text-gray-600 dark:text-gray-400">
-        Runs the on-device analyzer ({analyzer.model}) on {EVAL_CASES.length} built-in synthetic conversations. Nothing leaves this
+        Runs the on-device analyzers ({analyzer.model}; group chats use the GroupAnalyzer) on {EVAL_CASES.length} built-in synthetic
+        conversations. Nothing leaves this
         device.
       </p>
       <p className="mt-2" data-testid="eval-status">
@@ -119,13 +130,19 @@ export function EvalApp() {
           <span className="font-semibold">Accuracy: {pct(summary.accuracy)}</span> ({summary.exact}/{summary.total} exact) · lenient{' '}
           {pct(summary.lenientAccuracy)} (≈ same family, e.g. stressed vs worried) · errors {summary.errors} · mean latency{' '}
           {summary.meanLatencyMs ?? '-'} ms
+          {loopCases.length > 0 && (
+            <>
+              {' '}
+              · open loops found {loopsFound}/{loopCases.length}
+            </>
+          )}
         </p>
       )}
 
       <table className="mt-4 w-full border-collapse text-left">
         <thead>
           <tr className="border-b border-gray-300 dark:border-gray-600">
-            {['#', 'Case', 'Language', 'Expected', 'Predicted', 'Conf.', 'One-liner', 'Latency', 'Match'].map((h) => (
+            {['#', 'Case', 'Type', 'Language', 'Expected', 'Predicted', 'Conf.', 'One-liner', 'Follow-up', 'Latency', 'Match'].map((h) => (
               <th key={h} className="px-2 py-1.5 font-semibold">
                 {h}
               </th>
@@ -140,6 +157,7 @@ export function EvalApp() {
               <tr key={c.id} className="border-b border-gray-200 align-top dark:border-gray-700">
                 <td className="px-2 py-1.5 text-gray-500">{i + 1}</td>
                 <td className="px-2 py-1.5 font-mono text-xs">{c.id}</td>
+                <td className="px-2 py-1.5">{c.group ? 'group' : '1:1'}</td>
                 <td className="px-2 py-1.5">{c.language}</td>
                 <td className="px-2 py-1.5">{c.expected}</td>
                 <td className="px-2 py-1.5">
@@ -147,6 +165,10 @@ export function EvalApp() {
                 </td>
                 <td className="px-2 py-1.5">{r?.output?.confidence ?? ''}</td>
                 <td className="px-2 py-1.5">{r?.output?.oneLiner ?? r?.error ?? ''}</td>
+                <td className="px-2 py-1.5 text-xs">
+                  {r?.output?.openLoop ?? (c.expectOpenLoop && r?.output ? '❌ expected one' : '')}
+                  {c.expectOpenLoop && r?.output?.openLoop ? ' ✅' : ''}
+                </td>
                 <td className="px-2 py-1.5 tabular-nums">{r?.latencyMs != null ? `${r.latencyMs} ms` : ''}</td>
                 <td className="px-2 py-1.5 text-base">{match ? MARK[match] : ''}</td>
               </tr>

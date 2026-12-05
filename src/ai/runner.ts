@@ -6,6 +6,7 @@
 import type { AnalyzerInput, AnalyzerOutput } from '@/analysis/analyzer';
 import type { AiStatus } from '@/lib/protocol';
 import { GEMINI_NANO, GeminiNanoAnalyzer } from './gemini-nano-analyzer';
+import { GroupAnalyzer } from './group-analyzer';
 import { availabilityReason } from './prompt-api';
 
 export type AiWhere = AiStatus['where'];
@@ -14,6 +15,7 @@ export class AiRunner {
   constructor(
     readonly where: AiWhere,
     readonly analyzer: GeminiNanoAnalyzer = new GeminiNanoAnalyzer(),
+    readonly groupAnalyzer: GeminiNanoAnalyzer = new GroupAnalyzer(),
   ) {}
 
   async status(): Promise<AiStatus> {
@@ -39,7 +41,8 @@ export class AiRunner {
     };
   }
 
+  /** Group chats go to the GroupAnalyzer (its own prompt and schema), one-to-one chats to the default. */
   analyze(input: AnalyzerInput): Promise<AnalyzerOutput> {
-    return this.analyzer.analyze(input);
+    return (input.isGroup ? this.groupAnalyzer : this.analyzer).analyze(input);
   }
 }

@@ -15,6 +15,8 @@ export interface AnalyzerInput {
   previousCard: Card | null;
   /** New (unanalysed) messages grouped into conversations, oldest first. */
   sessions: Session[];
+  /** Group chat: `contactName` is the group's name, and messages carry `senderName`, `mentionsMe`, `quotesMe`. */
+  isGroup?: boolean;
 }
 
 export interface AnalyzerOutput {

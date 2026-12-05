@@ -9,11 +9,12 @@
 import { browser } from '#imports';
 import type { Analyzer, AnalyzerInput, AnalyzerOutput } from '@/analysis/analyzer';
 import { GEMINI_NANO } from '@/ai/gemini-nano-analyzer';
+import { GEMINI_NANO_GROUP } from '@/ai/group-analyzer';
 import { OFFSCREEN_PATH, OFFSCREEN_TARGET, type OffscreenReply, type ToOffscreen } from '@/ai/offscreen-protocol';
 import { getLanguageModel } from '@/ai/prompt-api';
 import { AiRunner } from '@/ai/runner';
 import type { AiStatus } from '@/lib/protocol';
-import type { AnalyzerSource } from './chat-service';
+import type { AnalyzerSource, ChatKind } from './chat-service';
 
 export interface AiHost {
   readonly where: AiStatus['where'];
@@ -119,9 +120,14 @@ export class AiAnalyzerSource implements AnalyzerSource {
     return status;
   }
 
-  async current(): Promise<Analyzer> {
+  async current(kind: ChatKind = 'direct'): Promise<Analyzer> {
     const status = await this.status();
     if (status.availability !== 'available') return this.stub;
-    return { name: GEMINI_NANO, model: status.model, analyze: (input) => this.host.analyze(input) };
+    const group = kind === 'group';
+    return {
+      name: group ? GEMINI_NANO_GROUP : GEMINI_NANO,
+      model: status.model,
+      analyze: (input) => this.host.analyze({ ...input, isGroup: group }),
+    };
   }
 }
