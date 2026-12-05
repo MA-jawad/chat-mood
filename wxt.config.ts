@@ -11,6 +11,9 @@ export default defineConfig({
   },
   vite: () => ({
     plugins: [tailwindcss()],
+    // Chrome supports modulepreload natively; the polyfill would add a fetch() of our own chunks.
+    // Without it the bundles contain no network APIs at all (easy to audit: no chat data can leave).
+    build: { modulePreload: { polyfill: false } },
   }),
   manifest: {
     name: 'Chat Mood',
