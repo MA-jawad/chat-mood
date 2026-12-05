@@ -27,7 +27,7 @@ card store       chrome.storage.local (Card objects only)
 ```
 
 ## Layout
-- `src/entrypoints/`: WXT entrypoints (`whatsapp.content.ts`, `background.ts`, `popup/`, later `offscreen/`)
+- `src/entrypoints/`: WXT entrypoints (`whatsapp.content.ts`, `background.ts`, `popup/`, `offscreen/` (hosts the Prompt API), `eval/` (eval page, `eval.html`))
 - `src/adapters/<site>/`: one adapter per site; **all DOM selectors for a site live in `src/adapters/<site>/selectors.ts`**
 - `src/adapters/whatsapp/`: `selectors.ts` (all selectors), `parse.ts` (pure parsing, no DOM), `dom.ts` (read-only DOM reading + selector health check), `watcher.ts` (MutationObserver, chat switches, dedupe), `__fixtures__/` (fake-content HTML rebuilt from redacted dumps)
 - `src/lib/schemas.ts`: Zod schemas `Message`, `Card`, `AnalysedUpTo`, `StoredCard`, `ChatInfo`
@@ -39,7 +39,8 @@ card store       chrome.storage.local (Card objects only)
 - `src/lib/debug-db.ts`: Dexie/IndexedDB `chat-mood-debug` (raw messages + analysis runs), written only in debug mode
 - `src/lib/export.ts`: debug export JSON
 - `src/analysis/`: `analyzer.ts` (interface `analyze({contactName, previousCard, sessions}) → {emoji, mood, oneLiner, summary}`, language-agnostic), `stub-analyzer.ts` (Phase 3 heuristics, labelled `[stub]`)
-- `src/background/`: `chat-service.ts` (buffering, triggers, analysis, per-chat mutex), `triggers.ts` (pure decisions), `alarm-scheduler.ts` (`chrome.alarms`), `delete-all.ts`
+- `src/ai/`: on-device AI. `prompt-api.ts` (LanguageModel typings + old/new API-name compat), `gemini-nano-analyzer.ts` (base session + clone per analysis, retry once, latency log), `prompt.ts` (system prompt, 3 synthetic few-shots, transcript format, JSON schema, Zod output), `moods.ts` (fixed mood list → emoji map; the model never picks emojis), `fit.ts` (drop oldest messages to fit the context window), `runner.ts`, `offscreen-protocol.ts`, `download.ts`, `eval.ts` + `eval-dataset.ts` (16 synthetic conversations), `testing/mock-language-model.ts`
+- `src/background/`: `ai-host.ts` (offscreen document host, picks Gemini Nano when available else the stub), `chat-service.ts` (buffering, triggers, analysis, per-chat mutex), `triggers.ts` (pure decisions), `alarm-scheduler.ts` (`chrome.alarms`), `delete-all.ts`
 - `src/content/`: `app.ts` (site-agnostic orchestrator: adapter events → background, backfill, badge), `backfill.ts` (history backfill scroller)
 - `src/lib/message-cache.ts`: in-memory per-chat dedupe by message id (never persisted)
 - `src/lib/settings.ts`: `showBadge` (on), `readHistory` (on), `includeGroups` (off), `debugMode` (off) in `chrome.storage.local` under `settings`
@@ -56,6 +57,15 @@ The badge host `<chat-mood-badge>` is inserted in normal flow right after the ch
 - Triggers (only if messages newer than `analysedUpTo` exist): chat left, tab hidden or closed, 15 unanalysed messages, 2 min without new messages (alarm). At most once per 30 s per chat; earlier triggers are deferred to an alarm.
 - Timestamps have minute precision, so "newer than analysedUpTo" = later timestamp, or same timestamp with an id not in `idsAtTimestamp`.
 - Group chats (group-only avatar marker, or incoming sender names ≠ header name) get no badge and no analysis unless "Include group chats" is on.
+
+## On-device AI (Phase 4)
+- Chrome's Prompt API (`LanguageModel`, Gemini Nano; extensions from Chrome 138). Per the Chrome docs it is exposed to windows/documents, **not to workers**, so the service worker can't call it: the background probes `LanguageModel` in its own scope at startup (logs the result) and otherwise runs analysis in an offscreen document (`offscreen` permission). Background ⇄ offscreen messages carry `target: 'chat-mood-offscreen'`.
+- Current API names are `contextUsage`/`contextWindow`/`measureContextUsage`; older `inputUsage`/`inputQuota`/`measureInputUsage` are also handled. Extensions must pass both `topK` and `temperature` or neither (we use 0.2 / 3).
+- Officially supported languages are en/ja/es/de/fr; Hinglish/Tenglish are romanised, so input/output are declared `en`. Output is always English.
+- The model downloads only from a user click (popup "Download AI model"): `create()` needs user activation while `downloadable`.
+- Analyzer selection per analysis: Gemini Nano if `available`, else the labelled stub. A failed AI analysis keeps the previous card and shows the error (no silent fallback to the stub). Previous summaries are passed as memory only to the analyzer that wrote them.
+- `StoredCard` records `analyzer` and `model`; AI cards also have `confidence` and optional `openLoop`. "Re-analyse all stub cards" sets `needsReanalysis`; the content script then re-analyses from the messages on screen when that chat is open.
+- Bundles contain no network APIs (modulepreload polyfill disabled); keep it that way.
 
 ## History backfill
 The first time a chat with no card (and no earlier backfill) opens, and "Read history on first open" is on, the content script scrolls the message panel up until 2 sessions back, 80 messages, or 7 days (or chat start / 45 s timeout), then restores the scroll position exactly (bottom, or the same message at the same offset). The badge shows "📖 Reading history…". It stops immediately on user wheel/touch/key/pointer input, chat switch, or tab hide, and then does not restore (the user has taken over). Messages read meanwhile are held and sent in one `chatOpened`.
@@ -102,4 +112,4 @@ Phase 2 verified on live WhatsApp Web (position, placeholder, expand/collapse, n
 
 Phase 3 verified on live WhatsApp Web (history backfill, cards, N new, groups hidden, privacy check: `chrome.storage.local` holds only `settings` + `card:*`, no message text). Console times stay 24-hour.
 
-Current phase: **4 (in progress)**
+Current phase: **4 (built, awaiting live verification)**
