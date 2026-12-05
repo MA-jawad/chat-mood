@@ -49,8 +49,10 @@ const status = (chatId: string, over: Partial<ChatStatus> = {}): ChatStatus => (
   card: null,
   pendingCount: 0,
   backfilled: false,
+  analysing: false,
+  error: null,
   ...over,
-});
+}) as ChatStatus;
 const types = () => sent.map((m) => (m.type === 'chatLeft' ? `chatLeft:${m.reason}` : m.type));
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -69,6 +71,8 @@ beforeEach(() => {
     setPending: vi.fn(),
     setBackfilling: vi.fn(),
     setHidden: vi.fn(),
+    setAnalysing: vi.fn(),
+    setAnalysisError: vi.fn(),
   };
   backfill = makeBackfill();
   app = new ContentApp({
@@ -222,5 +226,40 @@ describe('ContentApp', () => {
     });
     app.onChatChange(chatA);
     await expect(open(chatA)).resolves.toBeUndefined();
+  });
+
+  it('shows "Analysing…" and analysis errors from the background', async () => {
+    cards.set('wa:a', stored);
+    app.onChatChange(chatA);
+    await open(chatA);
+    app.onStatus(status('wa:a', { card: stored, analysing: true }));
+    expect(badge.setAnalysing).toHaveBeenLastCalledWith(chatA, true);
+    app.onStatus(status('wa:a', { card: stored, error: 'On-device analysis failed: x' }));
+    expect(badge.setAnalysing).toHaveBeenLastCalledWith(chatA, false);
+    expect(badge.setAnalysisError).toHaveBeenLastCalledWith(chatA, 'On-device analysis failed: x');
+  });
+
+  it('Re-analyse sends every message read in the open chat', async () => {
+    cards.set('wa:a', stored);
+    app.onChatChange(chatA);
+    await open(chatA, [msg('m1'), msg('m2')]);
+    await app.onMessages(chatA, [msg('m3')]);
+    await app.onReanalyse(chatA);
+    const req = sent.at(-1);
+    expect(req?.type).toBe('reanalyse');
+    expect(req?.type === 'reanalyse' && req.messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
+    expect(badge.setAnalysing).toHaveBeenCalledWith(chatA, true);
+  });
+
+  it('re-analyses once when the card is flagged by "Re-analyse all stub cards"', async () => {
+    const flagged = { ...stored, needsReanalysis: true };
+    cards.set('wa:a', flagged);
+    statusFor = (m) => status('wa:a', { card: m.type === 'reanalyse' ? stored : flagged });
+    app.onChatChange(chatA);
+    await open(chatA);
+    await flush();
+    expect(types().filter((t) => t === 'reanalyse')).toHaveLength(1);
+    app.onStatus(status('wa:a', { card: flagged })); // a stale push doesn't loop
+    expect(types().filter((t) => t === 'reanalyse')).toHaveLength(1);
   });
 });

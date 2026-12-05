@@ -83,7 +83,27 @@ describe('badgeView', () => {
     expect(pendingText(4)).toBe('4 new since last analysis');
   });
 
+  it('analysing: 🧠 Analysing…', () => {
+    expect(badgeView({ kind: 'analysing', chatId: 'c' }, NOW)).toMatchObject({ emoji: '🧠', oneLiner: 'Analysing…', expandable: false });
+    const v = badgeView({ kind: 'card', card, pendingCount: 2, analysing: true }, NOW);
+    expect(v).toMatchObject({ emoji: '🧠', oneLiner: 'Analysing…', expandable: true, pendingCount: 0, canReanalyse: false });
+    expect(v.summary).toBe(card.summary); // previous card still readable when expanded
+  });
+
+  it('AI card fields: low confidence, open loop, re-analyse', () => {
+    const v = badgeView({ kind: 'card', card: { ...card, confidence: 'low', openLoop: 'results on Friday' }, pendingCount: 0 }, NOW);
+    expect(v).toMatchObject({ lowConfidence: true, openLoop: 'results on Friday', canReanalyse: true, notice: null });
+    expect(badgeView({ kind: 'card', card: { ...card, confidence: 'high' }, pendingCount: 0 }, NOW).lowConfidence).toBe(false);
+  });
+
+  it('failed analysis with a card: warning, previous card kept, reason in the details', () => {
+    const v = badgeView({ kind: 'card', card, pendingCount: 1, analysisError: 'On-device analysis failed: x' }, NOW);
+    expect(v).toMatchObject({ emoji: '⚠️', oneLiner: 'Analysis failed · previous card kept', notice: 'On-device analysis failed: x' });
+    expect(v.summary).toBe(card.summary);
+  });
+
   it('chatIdOf works for every state', () => {
+    expect(chatIdOf({ kind: 'analysing', chatId: 'z' })).toBe('z');
     expect(chatIdOf({ kind: 'backfill', chatId: 'b' })).toBe('b');
     expect(chatIdOf({ kind: 'card', card, pendingCount: 0 })).toBe('wa:name:abc');
     expect(chatIdOf({ kind: 'loading', chatId: 'x' })).toBe('x');

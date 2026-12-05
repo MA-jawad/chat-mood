@@ -31,6 +31,7 @@ export default defineContentScript({
     const badge = new BadgeController({
       findAnchor: () => findBadgeAnchor(document),
       readTheme: () => readTheme(document),
+      onReanalyse: (chat) => void app.onReanalyse(chat),
     });
 
     let watcher: WhatsAppWatcher;

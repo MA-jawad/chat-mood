@@ -177,6 +177,44 @@ describe('BadgeController', () => {
     expect(badge()?.dataset.state).toBe('loading');
   });
 
+  it('analysing and analysis errors: with and without a card', () => {
+    const chat: ChatRef = { chatId: 'a', contactName: 'A' };
+    controller.chatChanged(chat);
+    controller.chatOpened(chat, [msg('1', 'them', 3)]);
+    controller.setAnalysing(chat, true);
+    expect(badge()?.dataset.state).toBe('analysing');
+    expect(oneLiner()).toBe('Analysing…');
+    controller.setAnalysing(chat, false);
+    controller.setAnalysisError(chat, 'On-device analysis failed: x');
+    expect(badge()?.dataset.state).toBe('error');
+
+    controller.setCard(chat, card);
+    expect(badge()?.dataset.state).toBe('card');
+    expect(oneLiner()).toBe('Analysis failed · previous card kept');
+    controller.setAnalysisError(chat, null);
+    expect(oneLiner()).toBe('stub line');
+  });
+
+  it('Re-analyse calls back with the open chat', async () => {
+    const calls: ChatRef[] = [];
+    controller.destroy();
+    mount = new BadgeMount();
+    controller = new BadgeController({
+      findAnchor: () => document.querySelector('#main header'),
+      readTheme: () => theme,
+      now: () => NOW,
+      mount,
+      onReanalyse: (c) => calls.push(c),
+    });
+    controller.setEnabled(true);
+    const chat: ChatRef = { chatId: 'a', contactName: 'A' };
+    controller.chatChanged(chat, card);
+    mount.container.querySelector<HTMLElement>('[data-testid="chat-mood-toggle"]')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    mount.container.querySelector<HTMLElement>('[data-testid="chat-mood-reanalyse"]')!.click();
+    expect(calls).toEqual([chat]);
+  });
+
   it('follows the page theme', () => {
     controller.chatChanged({ chatId: 'a', contactName: 'A' });
     expect(badge()?.dataset.theme).toBe('light');

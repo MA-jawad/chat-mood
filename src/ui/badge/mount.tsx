@@ -71,9 +71,9 @@ export class BadgeMount {
   }
 
   /** Render synchronously, so a chat switch never paints the previous chat's badge. */
-  render(state: BadgeState, theme: Theme, now: number): void {
+  render(state: BadgeState, theme: Theme, now: number, onReanalyse?: () => void): void {
     flushSync(() => {
-      this.root.render(<Badge key={chatIdOf(state)} state={state} theme={theme} now={now} />);
+      this.root.render(<Badge key={chatIdOf(state)} state={state} theme={theme} now={now} onReanalyse={onReanalyse} />);
     });
     this.reserveSpace();
   }

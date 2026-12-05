@@ -7,6 +7,8 @@ export interface BadgeProps {
   theme: Theme;
   /** Current time (epoch ms); passed in so "X ago" can be re-rendered on a timer and tested. */
   now: number;
+  /** "Re-analyse" clicked in the expanded view. */
+  onReanalyse?: () => void;
 }
 
 const capitalize = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
@@ -17,7 +19,7 @@ const capitalize = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
  *
  * Remount with a new `key` per chat so the expanded state never carries over between chats.
  */
-export function Badge({ state, theme, now }: BadgeProps) {
+export function Badge({ state, theme, now, onReanalyse }: BadgeProps) {
   const [expanded, setExpanded] = useState(false);
   const view = badgeView(state, now);
   const open = expanded && view.expandable;
@@ -57,6 +59,15 @@ export function Badge({ state, theme, now }: BadgeProps) {
           <span className="min-w-0 truncate" data-testid="chat-mood-oneliner">
             {view.oneLiner}
           </span>
+          {view.lowConfidence && (
+            <span
+              className="shrink-0 text-[11px] font-semibold text-[#8696a0]"
+              title="Low confidence: the AI wasn't sure about this one"
+              data-testid="chat-mood-low-confidence"
+            >
+              ?
+            </span>
+          )}
           {view.pendingCount > 0 && (
             <span
               className="shrink-0 rounded-full bg-[#d9fdd3] px-[6px] text-[11px] leading-[16px] text-[#0a5c36] dark:bg-[#005c4b] dark:text-[#d9fdd3]"
@@ -85,6 +96,19 @@ export function Badge({ state, theme, now }: BadgeProps) {
             <p className="mt-[4px] mb-0 whitespace-pre-line" data-testid="chat-mood-summary">
               {view.summary}
             </p>
+            {view.openLoop && (
+              <p className="mt-[6px] mb-0 text-[12px]" data-testid="chat-mood-open-loop">
+                <span className="font-semibold">Follow up:</span> {view.openLoop}
+              </p>
+            )}
+            {view.lowConfidence && (
+              <p className="mt-[6px] mb-0 text-[12px] text-[#667781] dark:text-[#8696a0]">Low confidence: the AI wasn't sure.</p>
+            )}
+            {view.notice && (
+              <p className="mt-[6px] mb-0 text-[12px] text-[#8a1c13] dark:text-[#f6b8b3]" data-testid="chat-mood-notice">
+                {view.notice}
+              </p>
+            )}
             {view.pendingCount > 0 && (
               <p className="mt-[6px] mb-0 text-[12px] text-[#0a5c36] dark:text-[#d9fdd3]" data-testid="chat-mood-pending">
                 {pendingText(view.pendingCount)}
@@ -95,6 +119,17 @@ export function Badge({ state, theme, now }: BadgeProps) {
                 {view.updatedAt !== null ? `Updated ${formatRelative(view.updatedAt, now)}` : ''}
               </span>
               <span className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+                {view.canReanalyse && onReanalyse && (
+                  <button
+                    type="button"
+                    title="Analyse this chat again from the messages on screen"
+                    onClick={onReanalyse}
+                    className="cursor-pointer rounded-[6px] border border-solid border-[#e9edef] bg-transparent px-[6px] py-[2px] text-[12px] text-inherit dark:border-[#2a3942]"
+                    data-testid="chat-mood-reanalyse"
+                  >
+                    Re-analyse
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled

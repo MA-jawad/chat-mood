@@ -3,7 +3,8 @@
  * anchor (element the badge goes after) and the page theme.
  *
  * What is shown for the open chat, in priority order:
- * hidden (excluded group) → error → "Reading history…" → stored card (+ N new) → loading → placeholder.
+ * hidden (excluded group) → read error → "Reading history…" → stored card (+ N new / Analysing… /
+ * analysis failed) → "Analysing…" → analysis error → loading → placeholder.
  */
 import type { Card, Message } from '@/lib/schemas';
 import { BadgeMount } from './mount';
@@ -22,6 +23,8 @@ export interface BadgeControllerDeps {
   mount?: BadgeMount;
   /** How often "X ago" texts refresh. */
   tickMs?: number;
+  /** "Re-analyse" clicked for the open chat. */
+  onReanalyse?(chat: ChatRef): void;
 }
 
 const DEFAULT_TICK_MS = 30_000;
@@ -34,6 +37,8 @@ interface ChatModel {
   backfilling: boolean;
   hidden: boolean;
   error: string | null;
+  analysing: boolean;
+  analysisError: string | null;
   seen: number;
   last: { sender: Message['sender']; timestamp: number } | null;
   updatedAt: number;
@@ -59,7 +64,11 @@ export class BadgeController {
     const chatId = m.chat.chatId;
     if (m.error) return { kind: 'error', chatId, message: m.error };
     if (m.backfilling) return { kind: 'backfill', chatId };
-    if (m.card) return { kind: 'card', card: m.card, pendingCount: m.pendingCount };
+    if (m.card) {
+      return { kind: 'card', card: m.card, pendingCount: m.pendingCount, analysing: m.analysing, analysisError: m.analysisError };
+    }
+    if (m.analysing) return { kind: 'analysing', chatId };
+    if (m.analysisError) return { kind: 'error', chatId, message: m.analysisError };
     if (!m.opened) return { kind: 'loading', chatId };
     return { kind: 'placeholder', chatId, messagesSeen: m.seen, lastMessage: m.last, updatedAt: m.updatedAt };
   }
@@ -84,6 +93,8 @@ export class BadgeController {
           backfilling: false,
           hidden: false,
           error: null,
+          analysing: false,
+          analysisError: null,
           seen: 0,
           last: null,
           updatedAt: this.now(),
@@ -124,6 +135,19 @@ export class BadgeController {
   setBackfilling(chat: ChatRef, backfilling: boolean): void {
     this.update(chat, (m) => {
       m.backfilling = backfilling;
+    });
+  }
+
+  setAnalysing(chat: ChatRef, analysing: boolean): void {
+    this.update(chat, (m) => {
+      m.analysing = analysing;
+    });
+  }
+
+  /** The last analysis failed (null: cleared). The stored card, if any, stays visible. */
+  setAnalysisError(chat: ChatRef, message: string | null): void {
+    this.update(chat, (m) => {
+      m.analysisError = message;
     });
   }
 
@@ -188,15 +212,21 @@ export class BadgeController {
       return;
     }
     this.mount.place(anchor);
-    this.mount.render(state, this.theme, this.now());
+    this.mount.render(state, this.theme, this.now(), this.reanalyseHandler());
     this.startTicker();
+  }
+
+  private reanalyseHandler(): (() => void) | undefined {
+    const chat = this.model?.chat;
+    const cb = this.deps.onReanalyse;
+    return chat && cb ? () => cb(chat) : undefined;
   }
 
   private startTicker(): void {
     if (this.ticker) return;
     this.ticker = setInterval(() => {
       const state = this.currentState;
-      if (state && this.mount.mounted) this.mount.render(state, this.theme, this.now());
+      if (state && this.mount.mounted) this.mount.render(state, this.theme, this.now(), this.reanalyseHandler());
     }, this.deps.tickMs ?? DEFAULT_TICK_MS);
   }
 

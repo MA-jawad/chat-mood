@@ -75,6 +75,38 @@ describe('Badge', () => {
     expect(screen.queryByTestId('chat-mood-pending-chip')).toBeNull();
   });
 
+  it('low confidence shows a subtle "?"; open loop and Re-analyse in the expanded view', async () => {
+    let clicks = 0;
+    render(
+      <Badge
+        state={{ kind: 'card', card: { ...card, confidence: 'low', openLoop: 'exam results on Friday' }, pendingCount: 0 }}
+        theme="light"
+        now={NOW}
+        onReanalyse={() => clicks++}
+      />,
+    );
+    expect(screen.getByTestId('chat-mood-low-confidence').textContent).toBe('?');
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('chat-mood-open-loop').textContent).toBe('Follow up: exam results on Friday');
+    fireEvent.click(screen.getByTestId('chat-mood-reanalyse'));
+    expect(clicks).toBe(1);
+    expect(screen.getByTestId('chat-mood-details')).toBeTruthy(); // clicking the button doesn't collapse
+  });
+
+  it('no "?" or open loop for confident cards without one', () => {
+    render(<Badge state={{ kind: 'card', card, pendingCount: 0 }} theme="light" now={NOW} onReanalyse={() => undefined} />);
+    expect(screen.queryByTestId('chat-mood-low-confidence')).toBeNull();
+    fireEvent.click(toggle());
+    expect(screen.queryByTestId('chat-mood-open-loop')).toBeNull();
+  });
+
+  it('analysing: 🧠 Analysing…, no Re-analyse while running', () => {
+    render(<Badge state={{ kind: 'card', card, pendingCount: 0, analysing: true }} theme="light" now={NOW} onReanalyse={() => undefined} />);
+    expect(screen.getByTestId('chat-mood-oneliner').textContent).toBe('Analysing…');
+    fireEvent.click(toggle());
+    expect(screen.queryByTestId('chat-mood-reanalyse')).toBeNull();
+  });
+
   it('clicking the expanded details also collapses', () => {
     render(<Badge state={placeholder} theme="light" now={NOW} />);
     fireEvent.click(toggle());

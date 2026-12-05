@@ -32,6 +32,8 @@ export interface BadgePort {
   setPending(chat: ChatRef, pendingCount: number): void;
   setBackfilling(chat: ChatRef, backfilling: boolean): void;
   setHidden(chat: ChatRef, hidden: boolean): void;
+  setAnalysing(chat: ChatRef, analysing: boolean): void;
+  setAnalysisError(chat: ChatRef, message: string | null): void;
 }
 
 export interface BackfillRun {
@@ -61,6 +63,8 @@ interface ActiveChat {
   /** Group chat while "Include group chats" is off: no badge, nothing sent. */
   excluded: boolean;
   backfill: BackfillRun | null;
+  /** A re-analysis was already requested for this open (avoid loops on needsReanalysis). */
+  reanalyseRequested: boolean;
 }
 
 export class ContentApp {
@@ -78,7 +82,7 @@ export class ContentApp {
       if (prev.sent && prev.info) void this.post({ type: 'chatLeft', chatId: prev.info.chatId, reason: 'switch' });
     }
     this.active = chat
-      ? { chat, info: null, messages: new Map(), sent: false, excluded: false, backfill: null }
+      ? { chat, info: null, messages: new Map(), sent: false, excluded: false, backfill: null, reanalyseRequested: false }
       : null;
     this.deps.badge.chatChanged(chat, chat ? (this.deps.getCard(chat.chatId)?.card ?? null) : null);
   }
@@ -176,6 +180,17 @@ export class ContentApp {
     }
   }
 
+  /** "Re-analyse" in the badge, or a card flagged by "Re-analyse all stub cards". */
+  async onReanalyse(chat: ChatRef): Promise<void> {
+    const entry = this.active;
+    if (!entry || entry.chat !== chat || !entry.sent || entry.excluded || !entry.info) return;
+    entry.reanalyseRequested = true;
+    this.deps.badge.setAnalysing(chat, true);
+    const status = await this.request({ type: 'reanalyse', chat: entry.info, messages: [...entry.messages.values()] });
+    if (status) this.applyStatus(entry, status);
+    else this.deps.badge.setAnalysing(chat, false);
+  }
+
   onSettingsChanged(settings: Settings): void {
     this.deps.badge.setEnabled(settings.showBadge);
     const entry = this.active;
@@ -184,8 +199,15 @@ export class ContentApp {
 
   private applyStatus(entry: ActiveChat, status: ChatStatus): void {
     if (entry !== this.active) return;
-    if (status.card) this.deps.badge.setCard(entry.chat, status.card.card);
-    this.deps.badge.setPending(entry.chat, status.pendingCount);
+    const { chat } = entry;
+    if (status.card) this.deps.badge.setCard(chat, status.card.card);
+    this.deps.badge.setPending(chat, status.pendingCount);
+    this.deps.badge.setAnalysing(chat, status.analysing);
+    this.deps.badge.setAnalysisError(chat, status.error);
+    if (status.card?.needsReanalysis && entry.sent && !entry.reanalyseRequested && !status.analysing) {
+      this.log('card flagged for re-analysis: re-analysing from the messages on screen');
+      void this.onReanalyse(chat);
+    }
   }
 
   private async post(msg: ToBackground): Promise<unknown> {

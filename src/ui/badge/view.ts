@@ -16,8 +16,13 @@ export type BadgeState =
       /** When the badge data last changed (epoch ms). */
       updatedAt: number;
     }
-  /** A stored card, plus how many messages arrived since it was made. */
-  | { kind: 'card'; card: Card; pendingCount: number }
+  /** The on-device model is analysing a chat that has no card yet. */
+  | { kind: 'analysing'; chatId: string }
+  /**
+   * A stored card, plus how many messages arrived since it was made, whether a new analysis is
+   * running, and the last analysis error (the card shown is then the previous one).
+   */
+  | { kind: 'card'; card: Card; pendingCount: number; analysing?: boolean; analysisError?: string | null }
   | { kind: 'error'; chatId: string; message: string };
 
 export type Theme = 'light' | 'dark';
@@ -38,7 +43,19 @@ export interface BadgeView {
   tone: 'neutral' | 'error';
   /** Messages newer than the card (card state only). */
   pendingCount: number;
+  /** The analyzer wasn't sure: show a subtle "?". */
+  lowConfidence: boolean;
+  /** Something pending to follow up on (expanded view). */
+  openLoop: string | null;
+  /** Show "Re-analyse" in the expanded view. */
+  canReanalyse: boolean;
+  /** Extra line in the expanded view (e.g. why the last analysis failed). */
+  notice: string | null;
 }
+
+export const ANALYSING_EMOJI = '🧠';
+export const ANALYSING_TEXT = 'Analysing…';
+export const ANALYSIS_FAILED_TEXT = 'Analysis failed · previous card kept';
 
 export function pendingText(n: number): string {
   return `${n} new since last analysis`;
@@ -58,7 +75,18 @@ export function placeholderOneLiner(
   return `Not analysed yet · ${seen} · ${last}`;
 }
 
-const SIMPLE = { expandable: false, mood: '', summary: '', updatedAt: null, tone: 'neutral', pendingCount: 0 } as const;
+const SIMPLE = {
+  expandable: false,
+  mood: '',
+  summary: '',
+  updatedAt: null,
+  tone: 'neutral',
+  pendingCount: 0,
+  lowConfidence: false,
+  openLoop: null,
+  canReanalyse: false,
+  notice: null,
+} as const;
 
 export function badgeView(state: BadgeState, now: number): BadgeView {
   switch (state.kind) {
@@ -66,6 +94,8 @@ export function badgeView(state: BadgeState, now: number): BadgeView {
       return { ...SIMPLE, emoji: '💬', oneLiner: 'Reading this chat…' };
     case 'backfill':
       return { ...SIMPLE, emoji: '📖', oneLiner: 'Reading history…' };
+    case 'analysing':
+      return { ...SIMPLE, emoji: ANALYSING_EMOJI, oneLiner: ANALYSING_TEXT };
     case 'placeholder':
       return {
         emoji: PLACEHOLDER_EMOJI,
@@ -78,18 +108,28 @@ export function badgeView(state: BadgeState, now: number): BadgeView {
         updatedAt: state.updatedAt,
         tone: 'neutral',
         pendingCount: 0,
+        lowConfidence: false,
+        openLoop: null,
+        canReanalyse: false,
+        notice: null,
       };
-    case 'card':
+    case 'card': {
+      const failed = !state.analysing && !!state.analysisError;
       return {
-        emoji: state.card.emoji,
-        oneLiner: state.card.oneLiner,
+        emoji: state.analysing ? ANALYSING_EMOJI : failed ? '⚠️' : state.card.emoji,
+        oneLiner: state.analysing ? ANALYSING_TEXT : failed ? ANALYSIS_FAILED_TEXT : state.card.oneLiner,
         expandable: true,
         mood: state.card.mood,
         summary: state.card.summary,
         updatedAt: state.card.updatedAt,
         tone: 'neutral',
-        pendingCount: state.pendingCount,
+        pendingCount: state.analysing ? 0 : state.pendingCount,
+        lowConfidence: state.card.confidence === 'low' && !state.analysing && !failed,
+        openLoop: state.card.openLoop ?? null,
+        canReanalyse: !state.analysing,
+        notice: failed ? state.analysisError! : null,
       };
+    }
     case 'error':
       return { ...SIMPLE, emoji: '⚠️', oneLiner: state.message, tone: 'error' };
   }
