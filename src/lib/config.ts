@@ -13,6 +13,7 @@ export const CONFIG = {
   /** Card text limits. The summary is the rolling memory passed to the next analysis. */
   summaryMaxChars: 400,
   oneLinerMaxChars: 140,
+  openLoopMaxChars: 120,
   backfill: {
     /** Stop once this many most-recent sessions are fully loaded. */
     maxSessions: 2,

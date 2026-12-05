@@ -35,6 +35,10 @@ export const Card = z.object({
   oneLiner: z.string().min(1).max(CONFIG.oneLinerMaxChars),
   /** Rolling summary: shown expanded, and passed to the next analysis as memory. */
   summary: z.string().max(CONFIG.summaryMaxChars),
+  /** A pending thing worth following up, e.g. "exam results on Friday" (AI cards only). */
+  openLoop: z.string().max(CONFIG.openLoopMaxChars).nullable().optional(),
+  /** How sure the analyzer is (AI cards only). Low → the badge shows a subtle "?". */
+  confidence: z.enum(['low', 'medium', 'high']).nullable().optional(),
   /** ID of the newest message this card was built from. */
   lastMessageId: z.string().min(1),
   /** Unix epoch milliseconds. */
@@ -60,6 +64,10 @@ export const StoredCard = z.object({
   analysedUpTo: AnalysedUpTo,
   /** Which analyzer produced the card, e.g. "stub" or "gemini-nano". */
   analyzer: z.string(),
+  /** Model behind the analyzer, e.g. "Gemini Nano · Chrome 148" (null for the stub). */
+  model: z.string().nullable().optional(),
+  /** Set by "Re-analyse all stub cards": re-analyse the next time this chat is open. */
+  needsReanalysis: z.boolean().optional(),
 });
 export type StoredCard = z.infer<typeof StoredCard>;
 

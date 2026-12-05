@@ -25,10 +25,15 @@ export interface AnalyzerOutput {
   oneLiner: string;
   /** Rolling summary including earlier memory (≤ 400 chars). */
   summary: string;
+  /** A pending thing to follow up on, if any. */
+  openLoop?: string | null;
+  confidence?: 'low' | 'medium' | 'high' | null;
 }
 
 export interface Analyzer {
-  /** Stored on the card, e.g. "stub". */
+  /** Stored on the card, e.g. "stub" or "gemini-nano". */
   readonly name: string;
+  /** The model behind it, stored on the card (null for heuristics). */
+  readonly model?: string | null;
   analyze(input: AnalyzerInput): Promise<AnalyzerOutput>;
 }
