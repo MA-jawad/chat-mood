@@ -181,6 +181,24 @@ describe('ContentApp', () => {
     expect(sent.some((m) => m.type === 'chatOpened' && m.chat.isGroup)).toBe(true);
   });
 
+  it('group chats: no history backfill', async () => {
+    app.onChatChange(chatA);
+    await open(chatA, [msg('m1')], true);
+    expect(backfill.run).not.toHaveBeenCalled();
+    expect(sent.find((m) => m.type === 'chatOpened')).toMatchObject({ backfilled: false, chat: { isGroup: true } });
+  });
+
+  it('marks messages that @mention one of my names', async () => {
+    settings.myNames = 'Sam';
+    app.onChatChange(chatA);
+    await open(chatA, [{ ...msg('m1'), text: 'hey @Sam?' }], true);
+    await app.onMessages(chatA, [{ ...msg('m2'), text: 'no mention' }, { ...msg('m3'), text: '@sam!' }]);
+    const opened = sent.find((m) => m.type === 'chatOpened');
+    const newer = sent.find((m) => m.type === 'newMessages');
+    expect(opened?.type === 'chatOpened' && opened.messages[0]?.mentionsMe).toBe(true);
+    expect(newer?.type === 'newMessages' && newer.messages.map((m) => !!m.mentionsMe)).toEqual([false, true]);
+  });
+
   it('tab hidden → chatLeft:hidden; visible again → chatOpened', async () => {
     cards.set('wa:a', stored);
     app.onChatChange(chatA);

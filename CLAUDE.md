@@ -39,11 +39,12 @@ card store       chrome.storage.local (Card objects only)
 - `src/lib/debug-db.ts`: Dexie/IndexedDB `chat-mood-debug` (raw messages + analysis runs), written only in debug mode
 - `src/lib/export.ts`: debug export JSON
 - `src/analysis/`: `analyzer.ts` (interface `analyze({contactName, previousCard, sessions}) → {emoji, mood, oneLiner, summary}`, language-agnostic), `stub-analyzer.ts` (Phase 3 heuristics, labelled `[stub]`)
-- `src/ai/`: on-device AI. `prompt-api.ts` (LanguageModel typings + old/new API-name compat), `gemini-nano-analyzer.ts` (base session + clone per analysis, retry once, latency log), `prompt.ts` (system prompt, 3 synthetic few-shots, transcript format, JSON schema, Zod output), `moods.ts` (fixed mood list → emoji map; the model never picks emojis), `fit.ts` (drop oldest messages to fit the context window), `runner.ts`, `offscreen-protocol.ts`, `download.ts`, `eval.ts` + `eval-dataset.ts` (16 synthetic conversations), `testing/mock-language-model.ts`
+- `src/ai/`: on-device AI. `prompt-api.ts` (LanguageModel typings + old/new API-name compat), `gemini-nano-analyzer.ts` (base session + clone per analysis, retry once, latency log), `prompt.ts` (system prompt, 3 synthetic few-shots, transcript format, JSON schema, Zod output), `moods.ts` (fixed mood list → emoji map; the model never picks emojis), `fit.ts` (drop oldest messages to fit the context window), `runner.ts`, `offscreen-protocol.ts`, `download.ts`, `eval.ts` + `eval-dataset.ts` (20 synthetic conversations: 16 one-to-one + 4 groups), `group-prompt.ts` + `group-analyzer.ts` (group chats), `testing/mock-language-model.ts`
 - `src/background/`: `ai-host.ts` (offscreen document host, picks Gemini Nano when available else the stub), `chat-service.ts` (buffering, triggers, analysis, per-chat mutex), `triggers.ts` (pure decisions), `alarm-scheduler.ts` (`chrome.alarms`), `delete-all.ts`
 - `src/content/`: `app.ts` (site-agnostic orchestrator: adapter events → background, backfill, badge), `backfill.ts` (history backfill scroller)
+- `src/lib/mentions.ts`: @mention detection from message text against "my names" (settings)
 - `src/lib/message-cache.ts`: in-memory per-chat dedupe by message id (never persisted)
-- `src/lib/settings.ts`: `showBadge` (on), `readHistory` (on), `includeGroups` (off), `debugMode` (off) in `chrome.storage.local` under `settings`
+- `src/lib/settings.ts`: `showBadge` (on), `readHistory` (on), `includeGroups` (on), `myNames` (""), `debugMode` (off) in `chrome.storage.local` under `settings`
 - `src/ui/badge/`: `view.ts` (badge states: loading, backfill, placeholder, card + pending count, error → display), `Badge.tsx` (React), `badge.css` (Tailwind, injected into a closed shadow root), `mount.tsx` (shadow host, synchronous render), `controller.ts` (state + re-mount + theme, site-agnostic)
 - `src/entrypoints/popup/`: toolbar popup: four settings toggles, saved cards list, "Export debug data (JSON)", "Delete all Chat Mood data"
 
@@ -56,7 +57,7 @@ The badge host `<chat-mood-badge>` is inserted in normal flow right after the ch
 - Card `summary` (≤ 400 chars) is the rolling memory passed to the next analysis together with the new messages grouped into sessions (gap > 3 h starts a new session).
 - Triggers (only if messages newer than `analysedUpTo` exist): chat left, tab hidden or closed, 15 unanalysed messages, 2 min without new messages (alarm). At most once per 30 s per chat; earlier triggers are deferred to an alarm.
 - Timestamps have minute precision, so "newer than analysedUpTo" = later timestamp, or same timestamp with an id not in `idsAtTimestamp`.
-- Group chats (group-only avatar marker, or incoming sender names ≠ header name) get no badge and no analysis unless "Include group chats" is on.
+- Group chats (group-only avatar marker, or incoming sender names ≠ header name) get no badge and no analysis when "Include group chats" is off (default on since Phase 4b).
 
 ## On-device AI (Phase 4)
 - Chrome's Prompt API (`LanguageModel`, Gemini Nano; extensions from Chrome 138). Per the Chrome docs it is exposed to windows/documents, **not to workers**, so the service worker can't call it: the background probes `LanguageModel` in its own scope at startup (logs the result) and otherwise runs analysis in an offscreen document (`offscreen` permission). Background ⇄ offscreen messages carry `target: 'chat-mood-offscreen'`.
@@ -66,6 +67,11 @@ The badge host `<chat-mood-badge>` is inserted in normal flow right after the ch
 - Analyzer selection per analysis: Gemini Nano if `available`, else the labelled stub. A failed AI analysis keeps the previous card and shows the error (no silent fallback to the stub). Previous summaries are passed as memory only to the analyzer that wrote them.
 - `StoredCard` records `analyzer` and `model`; AI cards also have `confidence` and optional `openLoop`. "Re-analyse all stub cards" sets `needsReanalysis`; the content script then re-analyses from the messages on screen when that chat is open.
 - Bundles contain no network APIs (modulepreload polyfill disabled); keep it that way.
+
+## Group chats (Phase 4b)
+- Each incoming `Message` carries `senderName` (from `data-pre-plain-text`; carried forward to media bubbles of the same run). `quotesMe` = the quoted message's author label is "You" (`quotedAuthor` selector, English UI). `mentionsMe` = the text contains "@<one of my names>" (popup field "Your name in group @mentions"); set in the content script (`markMentions`).
+- `GroupAnalyzer` (name `gemini-nano-group`): Gemini Nano with its own system prompt, JSON schema and synthetic few-shots: mood = overall group vibe, oneLiner = topic + anything that needs me, summary = topics + anyone upset/stressed, openLoop = questions/@mentions for me or replies I owe. Transcript lines are `[hh:mm] Name: [mentions you] [replying to you] text`; senders shown as phone numbers become "Unsaved contact N".
+- Limits: newest 80 messages per analysis (older buffered ones are dropped), at most one analysis per group per 5 min, no history backfill for groups.
 
 ## History backfill
 The first time a chat with no card (and no earlier backfill) opens, and "Read history on first open" is on, the content script scrolls the message panel up until 2 sessions back, 80 messages, or 7 days (or chat start / 45 s timeout), then restores the scroll position exactly (bottom, or the same message at the same offset). The badge shows "📖 Reading history…". It stops immediately on user wheel/touch/key/pointer input, chat switch, or tab hide, and then does not restore (the user has taken over). Messages read meanwhile are held and sent in one `chatOpened`.
@@ -114,4 +120,4 @@ Phase 3 verified on live WhatsApp Web (history backfill, cards, N new, groups hi
 
 Phase 4 verified on live WhatsApp Web (real Gemini Nano cards with correct emojis; understands English + Telugu/Tenglish chats).
 
-Current phase: **4 done**; next is 5 (evaluation with testers).
+Current phase: **4b (group chats) built, awaiting live verification**; next is 5 (evaluation with testers).

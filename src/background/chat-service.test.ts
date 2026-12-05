@@ -243,6 +243,31 @@ describe('groups', () => {
     expect(await getStoredCard(group.chatId)).toBeNull();
   });
 
+  it('groups: newest 80 messages only, group analyzer kind, at most once per 5 minutes', async () => {
+    const analyze = vi.fn(new StubAnalyzer().analyze);
+    const kinds: (string | undefined)[] = [];
+    service = new ChatService({
+      analyzer: { current: async (kind) => (kinds.push(kind), { name: 'x', analyze }) },
+      scheduler,
+      getSettings: async () => settings,
+      now: () => now,
+    });
+    const gm = (n: number, start: number) => many(n, start).map((m) => ({ ...m, chatId: group.chatId }));
+    await service.chatOpened(group, gm(120, T0), false, 1);
+    expect(analyze).toHaveBeenCalledTimes(1);
+    const input = analyze.mock.calls[0]![0];
+    expect(input.isGroup).toBe(true);
+    expect(input.sessions.flatMap((s) => s.messages)).toHaveLength(80);
+    expect(kinds).toEqual(['group']);
+    expect((await service.getStatus(group.chatId)).pendingCount).toBe(0); // older ones dropped too
+
+    now += 60_000;
+    await service.chatOpened(group, gm(20, T0 + 3 * 60 * MIN), false, 1);
+    expect(analyze).toHaveBeenCalledTimes(1);
+    expect(await service.trigger(group.chatId, 'left')).toBe('defer');
+    expect((await getBuffer(group.chatId))?.deferredUntil).toBe(now - 60_000 + 5 * MIN);
+  });
+
   it('analyses group chats when "Include group chats" is on', async () => {
     settings.includeGroups = true;
     await service.chatOpened(group, many(20).map((m) => ({ ...m, chatId: group.chatId })), false, 1);

@@ -226,6 +226,22 @@ describe('buildMessages', () => {
   });
   const ctx = { chatId: 'wa:name:test', contactName: 'Asha Rao', now: NOW };
 
+  it('group messages: sender name per message, carried over media bubbles; quotes of my messages', () => {
+    const items: RawItem[] = [
+      row({ dataId: 'G1', prePlainText: '[9:00 am, 4/12/2026] Priya: ', text: 'hi', tail: 'in' }),
+      row({ dataId: 'G2', metaTime: '9:01 am', hasMedia: true, align: 'left' }),
+      row({ dataId: 'G3', prePlainText: '[9:02 am, 4/12/2026] Arjun: ', text: 'yes', tail: 'in', quotedAuthor: 'You' }),
+      row({ dataId: 'G4', prePlainText: '[9:03 am, 4/12/2026] Sam: ', text: 'mine', tail: 'out' }),
+    ];
+    const r = buildMessages(items, { ...ctx, contactName: 'Goa Trip' });
+    expect(r.messages.map((m) => [m.sender, m.senderName, m.quotesMe ?? false])).toEqual([
+      ['them', 'Priya', false],
+      ['them', 'Priya', false],
+      ['them', 'Arjun', true],
+      ['me', null, false],
+    ]);
+  });
+
   it('learns dmy from an unambiguous date and applies it to ambiguous ones', () => {
     const items: RawItem[] = [
       row({ dataId: 'A1', prePlainText: '[9:00 am, 25/11/2026] Asha Rao: ', text: 'old', tail: 'in' }),
