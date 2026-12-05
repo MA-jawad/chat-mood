@@ -16,8 +16,9 @@ export default defineConfig({
     name: 'Chat Mood',
     description: 'Private, on-device mood badge for your chats. Nothing leaves your laptop.',
     // Permissions are added only when a phase needs them.
-    // storage: settings (Phase 2), cards (Phase 3).
-    permissions: ['storage'],
+    // storage: settings (Phase 2), cards + session buffer (Phase 3).
+    // alarms: idle / deferred analysis timers that survive service-worker restarts (Phase 3).
+    permissions: ['storage', 'alarms'],
     action: {
       default_title: 'Chat Mood',
     },

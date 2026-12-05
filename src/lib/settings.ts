@@ -5,7 +5,11 @@ import { storage } from '#imports';
 export const Settings = z.object({
   /** Show the mood badge on chat sites. */
   showBadge: z.boolean().default(true),
-  /** Debug mode: allows raw messages to be stored. Does nothing yet. */
+  /** The first time a chat without a card is opened, scroll up to read recent history. */
+  readHistory: z.boolean().default(true),
+  /** Show the badge and analyse group chats too. */
+  includeGroups: z.boolean().default(false),
+  /** Debug mode: also save raw messages and analysis runs to IndexedDB for evaluation. */
   debugMode: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof Settings>;

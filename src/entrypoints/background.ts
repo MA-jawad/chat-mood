@@ -1,0 +1,61 @@
+import { StubAnalyzer } from '@/analysis/stub-analyzer';
+import { alarmScheduler, chatIdFromAlarm } from '@/background/alarm-scheduler';
+import { ChatService } from '@/background/chat-service';
+import { deleteAllData } from '@/background/delete-all';
+import { saveDebugMessages, saveDebugRun } from '@/lib/debug-db';
+import { ToBackground, type ToContent } from '@/lib/protocol';
+import { getSettings } from '@/lib/settings';
+
+export default defineBackground(() => {
+  const service = new ChatService({
+    // Phase 3: heuristics only. Phase 4 replaces this with the on-device model.
+    analyzer: new StubAnalyzer(),
+    scheduler: alarmScheduler,
+    getSettings,
+    debug: { saveMessages: saveDebugMessages, saveRun: saveDebugRun },
+    async notifyTab(tabId, status) {
+      const msg: ToContent = { type: 'chatStatus', status };
+      await browser.tabs.sendMessage(tabId, msg).catch(() => undefined); // tab may be gone
+    },
+  });
+
+  async function handle(raw: unknown, tabId: number | null): Promise<unknown> {
+    const parsed = ToBackground.safeParse(raw);
+    if (!parsed.success) return { error: 'invalid message' };
+    const msg = parsed.data;
+    switch (msg.type) {
+      case 'chatOpened':
+        return service.chatOpened(msg.chat, msg.messages, msg.backfilled, tabId);
+      case 'newMessages':
+        return service.newMessages(msg.chat, msg.messages);
+      case 'chatLeft':
+        await service.chatLeft(msg.chatId, msg.reason, tabId);
+        return { ok: true };
+      case 'getChatStatus':
+        return service.getStatus(msg.chatId);
+      case 'deleteAllData':
+        await deleteAllData();
+        return { ok: true };
+    }
+  }
+
+  // Listeners are registered synchronously so a restarted service worker still receives events.
+  browser.runtime.onMessage.addListener((raw, sender, sendResponse) => {
+    handle(raw, sender.tab?.id ?? null)
+      .then(sendResponse)
+      .catch((error: unknown) => {
+        console.error('[Chat Mood] background error', error);
+        sendResponse({ error: String(error) });
+      });
+    return true; // async response
+  });
+
+  browser.alarms.onAlarm.addListener((alarm) => {
+    const chatId = chatIdFromAlarm(alarm.name);
+    if (chatId) void service.timerFired(chatId);
+  });
+
+  browser.tabs.onRemoved.addListener((tabId) => {
+    void service.tabClosed(tabId);
+  });
+});
