@@ -1,8 +1,11 @@
 /**
  * Decides what the badge shows and keeps it mounted. Site-agnostic: the adapter supplies the
  * anchor (element the badge goes after) and the page theme.
+ *
+ * What is shown for the open chat, in priority order:
+ * hidden (excluded group) → error → "Reading history…" → stored card (+ N new) → loading → placeholder.
  */
-import type { Message } from '@/lib/schemas';
+import type { Card, Message } from '@/lib/schemas';
 import { BadgeMount } from './mount';
 import type { BadgeState, Theme } from './view';
 
@@ -23,15 +26,25 @@ export interface BadgeControllerDeps {
 
 const DEFAULT_TICK_MS = 30_000;
 
+interface ChatModel {
+  chat: ChatRef;
+  card: Card | null;
+  pendingCount: number;
+  opened: boolean;
+  backfilling: boolean;
+  hidden: boolean;
+  error: string | null;
+  seen: number;
+  last: { sender: Message['sender']; timestamp: number } | null;
+  updatedAt: number;
+}
+
 export class BadgeController {
   private readonly mount: BadgeMount;
   private readonly now: () => number;
   private enabled = false;
   private theme: Theme;
-  private chat: ChatRef | null = null;
-  private state: BadgeState | null = null;
-  private seen = 0;
-  private last: { sender: Message['sender']; timestamp: number } | null = null;
+  private model: ChatModel | null = null;
   private ticker: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly deps: BadgeControllerDeps) {
@@ -41,7 +54,14 @@ export class BadgeController {
   }
 
   get currentState(): BadgeState | null {
-    return this.state;
+    const m = this.model;
+    if (!m || m.hidden) return null;
+    const chatId = m.chat.chatId;
+    if (m.error) return { kind: 'error', chatId, message: m.error };
+    if (m.backfilling) return { kind: 'backfill', chatId };
+    if (m.card) return { kind: 'card', card: m.card, pendingCount: m.pendingCount };
+    if (!m.opened) return { kind: 'loading', chatId };
+    return { kind: 'placeholder', chatId, messagesSeen: m.seen, lastMessage: m.last, updatedAt: m.updatedAt };
   }
 
   /** "Show badge" setting. The badge stays hidden until this is first called with true. */
@@ -50,50 +70,79 @@ export class BadgeController {
     this.sync();
   }
 
-  /** A different chat is open (or none). Must be called synchronously on detection. */
-  chatChanged(chat: ChatRef | null): void {
-    this.chat = chat;
-    this.seen = 0;
-    this.last = null;
-    this.state = chat ? { kind: 'loading', chatId: chat.chatId } : null;
+  /**
+   * A different chat is open (or none). Must be called synchronously on detection.
+   * Pass the stored card (if any) so it shows immediately.
+   */
+  chatChanged(chat: ChatRef | null, card: Card | null = null): void {
+    this.model = chat
+      ? {
+          chat,
+          card,
+          pendingCount: 0,
+          opened: false,
+          backfilling: false,
+          hidden: false,
+          error: null,
+          seen: 0,
+          last: null,
+          updatedAt: this.now(),
+        }
+      : null;
     this.theme = this.deps.readTheme();
     this.sync();
   }
 
   /** Initial messages for the open chat are read. */
   chatOpened(chat: ChatRef, messages: Message[], problem: string | null = null): void {
-    if (chat !== this.chat) return;
-    if (problem) {
-      this.state = { kind: 'error', chatId: chat.chatId, message: problem };
-      this.sync();
-      return;
-    }
-    this.seen = 0;
-    this.last = null;
-    this.addMessages(messages);
-    this.state = this.placeholder(chat);
-    this.sync();
+    this.update(chat, (m) => {
+      m.opened = true;
+      m.error = problem;
+      m.seen = 0;
+      m.last = null;
+      this.addMessages(m, messages);
+    });
   }
 
   /** New (or newly scrolled-in) messages for the open chat. */
   messagesAdded(chat: ChatRef, messages: Message[]): void {
-    if (chat !== this.chat) return;
-    this.addMessages(messages);
-    if (this.state?.kind === 'placeholder') {
-      this.state = this.placeholder(chat);
-      this.sync();
-    }
+    this.update(chat, (m) => this.addMessages(m, messages));
+  }
+
+  setCard(chat: ChatRef, card: Card | null): void {
+    this.update(chat, (m) => {
+      m.card = card;
+    });
+  }
+
+  setPending(chat: ChatRef, pendingCount: number): void {
+    this.update(chat, (m) => {
+      m.pendingCount = pendingCount;
+    });
+  }
+
+  setBackfilling(chat: ChatRef, backfilling: boolean): void {
+    this.update(chat, (m) => {
+      m.backfilling = backfilling;
+    });
+  }
+
+  /** Hide for this chat (e.g. a group chat while "Include group chats" is off). */
+  setHidden(chat: ChatRef, hidden: boolean): void {
+    this.update(chat, (m) => {
+      m.hidden = hidden;
+    });
   }
 
   showError(chat: ChatRef, message: string): void {
-    if (chat !== this.chat) return;
-    this.state = { kind: 'error', chatId: chat.chatId, message };
-    this.sync();
+    this.update(chat, (m) => {
+      m.error = message;
+    });
   }
 
   /** Page DOM changed: re-mount if the page re-rendered and dropped our host. Cheap; no re-render. */
   domChanged(): void {
-    if (!this.enabled || !this.state) return;
+    if (!this.enabled || !this.currentState) return;
     const anchor = this.deps.findAnchor();
     if (!anchor) return;
     if (!this.mount.mounted) {
@@ -116,33 +165,38 @@ export class BadgeController {
     this.mount.destroy();
   }
 
-  private addMessages(messages: Message[]): void {
-    for (const m of messages) {
-      this.seen++;
-      if (!this.last || m.timestamp >= this.last.timestamp) this.last = { sender: m.sender, timestamp: m.timestamp };
+  private update(chat: ChatRef, fn: (m: ChatModel) => void): void {
+    if (!this.model || this.model.chat !== chat) return; // late event for another chat
+    fn(this.model);
+    this.model.updatedAt = this.now();
+    this.sync();
+  }
+
+  private addMessages(m: ChatModel, messages: Message[]): void {
+    for (const msg of messages) {
+      m.seen++;
+      if (!m.last || msg.timestamp >= m.last.timestamp) m.last = { sender: msg.sender, timestamp: msg.timestamp };
     }
   }
 
-  private placeholder(chat: ChatRef): BadgeState {
-    return { kind: 'placeholder', chatId: chat.chatId, messagesSeen: this.seen, lastMessage: this.last, updatedAt: this.now() };
-  }
-
   private sync(): void {
-    const anchor = this.enabled && this.state ? this.deps.findAnchor() : null;
-    if (!anchor || !this.state) {
+    const state = this.currentState;
+    const anchor = this.enabled && state ? this.deps.findAnchor() : null;
+    if (!anchor || !state) {
       this.mount.detach();
       this.stopTicker();
       return;
     }
     this.mount.place(anchor);
-    this.mount.render(this.state, this.theme, this.now());
+    this.mount.render(state, this.theme, this.now());
     this.startTicker();
   }
 
   private startTicker(): void {
     if (this.ticker) return;
     this.ticker = setInterval(() => {
-      if (this.state && this.mount.mounted) this.mount.render(this.state, this.theme, this.now());
+      const state = this.currentState;
+      if (state && this.mount.mounted) this.mount.render(state, this.theme, this.now());
     }, this.deps.tickMs ?? DEFAULT_TICK_MS);
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badgeView, chatIdOf, placeholderOneLiner, type BadgeState } from './view';
+import { badgeView, chatIdOf, pendingText, placeholderOneLiner, type BadgeState } from './view';
 import type { Card } from '@/lib/schemas';
 
 const NOW = new Date(2026, 11, 5, 12, 0).getTime();
@@ -51,7 +51,7 @@ describe('badgeView', () => {
   });
 
   it('card: uses the card fields', () => {
-    expect(badgeView({ kind: 'card', card }, NOW)).toMatchObject({
+    expect(badgeView({ kind: 'card', card, pendingCount: 0 }, NOW)).toMatchObject({
       emoji: '😊',
       oneLiner: card.oneLiner,
       mood: 'warm',
@@ -70,8 +70,22 @@ describe('badgeView', () => {
     });
   });
 
+  it('backfill: reading history, not expandable', () => {
+    expect(badgeView({ kind: 'backfill', chatId: 'c' }, NOW)).toMatchObject({
+      emoji: '📖',
+      oneLiner: 'Reading history…',
+      expandable: false,
+    });
+  });
+
+  it('card: carries the pending count', () => {
+    expect(badgeView({ kind: 'card', card, pendingCount: 4 }, NOW).pendingCount).toBe(4);
+    expect(pendingText(4)).toBe('4 new since last analysis');
+  });
+
   it('chatIdOf works for every state', () => {
-    expect(chatIdOf({ kind: 'card', card })).toBe('wa:name:abc');
+    expect(chatIdOf({ kind: 'backfill', chatId: 'b' })).toBe('b');
+    expect(chatIdOf({ kind: 'card', card, pendingCount: 0 })).toBe('wa:name:abc');
     expect(chatIdOf({ kind: 'loading', chatId: 'x' })).toBe('x');
   });
 });

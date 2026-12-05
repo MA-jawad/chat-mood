@@ -49,6 +49,10 @@ export const SELECTORS = {
   badgeAnchor: ['[data-testid="conversation-header"]', 'header'],
   /** Explicit dark-theme markers. If none match, the theme is read from the header's background color. */
   darkThemeMarker: ['body.dark', 'html.dark', 'html[data-theme="dark"]', 'body[data-theme="dark"]'],
+  /** Present only in group chats (sender avatars next to incoming bubbles; seen in the group dump). */
+  groupMarker: ['[data-testid="group-chat-profile-picture"]'],
+  /** The scrollable message panel, for history backfill (the only place we scroll). */
+  scrollPanel: ['[data-testid="conversation-panel-messages"]'],
   /** Elements that indicate media. Matched as a group: any hit counts. */
   media: [
     'img:not(.emoji)',

@@ -8,7 +8,7 @@
  */
 import type { Message } from '@/lib/schemas';
 import { MessageCache } from '@/lib/message-cache';
-import { checkSelectorHealth, readHeader, readItems, type ChatHeader, type HealthIssue } from './dom';
+import { checkSelectorHealth, isGroupChat, readHeader, readItems, type ChatHeader, type HealthIssue } from './dom';
 import {
   buildMessages,
   chatIdFor,
@@ -32,6 +32,7 @@ export interface ChatSnapshot {
   dateOrder: DateOrder;
   /** Selector problems present when the chat was announced (all of them, not only new ones). */
   healthIssues: HealthIssue[];
+  isGroup: boolean;
 }
 
 export interface WatcherCallbacks {
@@ -62,6 +63,8 @@ interface ChatState {
   announced: boolean;
   settleTimer: ReturnType<typeof setTimeout> | null;
   lastSkipped: Record<SkipReason, number> | null;
+  otherSenderCount: number;
+  main: Element;
 }
 
 export class WhatsAppWatcher {
@@ -81,6 +84,16 @@ export class WhatsAppWatcher {
 
   get currentChat(): OpenChat | null {
     return this.state?.chat ?? null;
+  }
+
+  /** Every message read so far for the open chat, oldest first. */
+  currentMessages(): Message[] {
+    return this.state?.cache.all() ?? [];
+  }
+
+  /** Read the page now instead of waiting for the throttled scan (used by history backfill). */
+  scanNow(): void {
+    this.scan();
   }
 
   start(): void {
@@ -151,6 +164,8 @@ export class WhatsAppWatcher {
         announced: false,
         settleTimer: null,
         lastSkipped: null,
+        otherSenderCount: 0,
+        main: header.main,
       };
       state.settleTimer = setTimeout(() => this.announce(state), SETTLE_MS);
       this.state = state;
@@ -185,6 +200,8 @@ export class WhatsAppWatcher {
     });
     if (result.dateOrderFromData) this.learnedDateOrder = result.dateOrder;
     state.lastSkipped = result.skipped;
+    state.otherSenderCount = Math.max(state.otherSenderCount, result.otherSenderCount);
+    state.main = header.main;
 
     const previousLatest = state.cache.latestTimestamp;
     const added = state.cache.addAll(result.messages);
@@ -202,6 +219,7 @@ export class WhatsAppWatcher {
       skipped: state.lastSkipped ?? emptySkipped(),
       dateOrder: this.learnedDateOrder ?? DEFAULT_DATE_ORDER,
       healthIssues,
+      isGroup: isGroupChat(state.main, state.otherSenderCount),
     });
   }
 

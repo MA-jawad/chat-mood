@@ -50,7 +50,7 @@ describe('Badge', () => {
   });
 
   it('expands on click and collapses on a second click', () => {
-    render(<Badge state={{ kind: 'card', card }} theme="light" now={NOW} />);
+    render(<Badge state={{ kind: 'card', card, pendingCount: 0 }} theme="light" now={NOW} />);
     expect(screen.queryByTestId('chat-mood-details')).toBeNull();
 
     fireEvent.click(toggle());
@@ -63,6 +63,18 @@ describe('Badge', () => {
     expect(screen.queryByTestId('chat-mood-details')).toBeNull();
   });
 
+  it('card with new messages: "N new" chip collapsed, full text expanded', () => {
+    render(<Badge state={{ kind: 'card', card, pendingCount: 3 }} theme="light" now={NOW} />);
+    expect(screen.getByTestId('chat-mood-pending-chip').textContent).toBe('3 new');
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('chat-mood-pending').textContent).toBe('3 new since last analysis');
+  });
+
+  it('card without new messages: no chip', () => {
+    render(<Badge state={{ kind: 'card', card, pendingCount: 0 }} theme="light" now={NOW} />);
+    expect(screen.queryByTestId('chat-mood-pending-chip')).toBeNull();
+  });
+
   it('clicking the expanded details also collapses', () => {
     render(<Badge state={placeholder} theme="light" now={NOW} />);
     fireEvent.click(toggle());
@@ -71,7 +83,7 @@ describe('Badge', () => {
   });
 
   it('shows disabled feedback buttons when expanded', () => {
-    render(<Badge state={{ kind: 'card', card }} theme="light" now={NOW} />);
+    render(<Badge state={{ kind: 'card', card, pendingCount: 0 }} theme="light" now={NOW} />);
     fireEvent.click(toggle());
     const up = screen.getByRole('button', { name: /good summary/i });
     const down = screen.getByRole('button', { name: /bad summary/i });

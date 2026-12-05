@@ -129,6 +129,11 @@ export function findBadgeAnchor(doc: ParentNode): Element | null {
   return main ? query(main, 'badgeAnchor') : null;
 }
 
+/** Group chat: a group-only marker in the panel, or incoming messages from names other than the header's. */
+export function isGroupChat(main: Element, otherSenderCount: number): boolean {
+  return otherSenderCount > 0 || !!query(main, 'groupMarker');
+}
+
 /** WhatsApp's light/dark theme: explicit markers first, then the header's background color. */
 export function readTheme(doc: Document): 'light' | 'dark' {
   if (query(doc, 'darkThemeMarker')) return 'dark';

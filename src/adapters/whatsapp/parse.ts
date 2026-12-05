@@ -300,6 +300,11 @@ export interface BuildResult {
   dateOrder: DateOrder;
   /** True if `dateOrder` came from unambiguous dates in the data (worth remembering). */
   dateOrderFromData: boolean;
+  /**
+   * Distinct names on incoming messages that differ from the header name. In a 1:1 chat every
+   * incoming message carries the contact's (header) name, so any such name means a group chat.
+   */
+  otherSenderCount: number;
 }
 
 /** Text for a message: body/caption, "[media]" or "[media] caption", or null if empty. */
@@ -330,6 +335,8 @@ export function buildMessages(items: RawItem[], ctx: BuildContext): BuildResult 
   const order = inferred ?? ctx.dateOrder ?? DEFAULT_DATE_ORDER;
 
   const messages: Message[] = [];
+  const otherSenders = new Set<string>();
+  const contact = normalizeName(ctx.contactName);
   let currentDay: DayParts | null = null;
 
   for (const item of items) {
@@ -377,6 +384,9 @@ export function buildMessages(items: RawItem[], ctx: BuildContext): BuildResult 
       skipped['unknown-sender']++;
       continue;
     }
+    if (sender === 'them' && pre?.senderName && normalizeName(pre.senderName) !== contact) {
+      otherSenders.add(normalizeName(pre.senderName));
+    }
 
     const parsed = Message.safeParse({
       id: parseMessageId(item.dataId).id,
@@ -393,5 +403,11 @@ export function buildMessages(items: RawItem[], ctx: BuildContext): BuildResult 
     messages.push(parsed.data);
   }
 
-  return { messages, skipped, dateOrder: order, dateOrderFromData: inferred !== null };
+  return {
+    messages,
+    skipped,
+    dateOrder: order,
+    dateOrderFromData: inferred !== null,
+    otherSenderCount: otherSenders.size,
+  };
 }

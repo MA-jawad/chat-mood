@@ -252,6 +252,19 @@ describe('buildMessages', () => {
     expect(m).toMatchObject({ id: 'M1', text: '[media]', sender: 'them', timestamp: local(2026, 12, 4, 23, 20) });
   });
 
+  it('counts incoming sender names that differ from the header (group signal)', () => {
+    const oneToOne: RawItem[] = [
+      row({ dataId: 'A1', prePlainText: '[9:00 am, 4/12/2026] Asha Rao: ', text: 'hi', tail: 'in' }),
+      row({ dataId: 'A2', prePlainText: '[9:01 am, 4/12/2026] Sam Patel: ', text: 'yo', tail: 'out', hasStatusIcon: true }),
+    ];
+    expect(buildMessages(oneToOne, ctx).otherSenderCount).toBe(0);
+    const group: RawItem[] = [
+      ...oneToOne,
+      row({ dataId: 'G1', prePlainText: '[9:02 am, 4/12/2026] Ravi: ', text: 'hey all', tail: 'in', align: 'in' }),
+    ];
+    expect(buildMessages(group, ctx).otherSenderCount).toBe(1);
+  });
+
   it('counts skipped rows by reason', () => {
     const items: RawItem[] = [
       row({ dataId: 'V', virtualized: true }),

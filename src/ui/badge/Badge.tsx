@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatRelative } from '@/lib/format';
-import { badgeView, type BadgeState, type Theme } from './view';
+import { badgeView, pendingText, type BadgeState, type Theme } from './view';
 
 export interface BadgeProps {
   state: BadgeState;
@@ -57,6 +57,15 @@ export function Badge({ state, theme, now }: BadgeProps) {
           <span className="min-w-0 truncate" data-testid="chat-mood-oneliner">
             {view.oneLiner}
           </span>
+          {view.pendingCount > 0 && (
+            <span
+              className="shrink-0 rounded-full bg-[#d9fdd3] px-[6px] text-[11px] leading-[16px] text-[#0a5c36] dark:bg-[#005c4b] dark:text-[#d9fdd3]"
+              title={pendingText(view.pendingCount)}
+              data-testid="chat-mood-pending-chip"
+            >
+              {view.pendingCount} new
+            </span>
+          )}
           {view.expandable && (
             <span className="shrink-0 text-[11px] text-[#667781] dark:text-[#8696a0]" aria-hidden="true">
               {open ? '▴' : '▾'}
@@ -76,6 +85,11 @@ export function Badge({ state, theme, now }: BadgeProps) {
             <p className="mt-[4px] mb-0 whitespace-pre-line" data-testid="chat-mood-summary">
               {view.summary}
             </p>
+            {view.pendingCount > 0 && (
+              <p className="mt-[6px] mb-0 text-[12px] text-[#0a5c36] dark:text-[#d9fdd3]" data-testid="chat-mood-pending">
+                {pendingText(view.pendingCount)}
+              </p>
+            )}
             <div className="mt-[8px] flex items-center justify-between gap-2">
               <span className="text-[12px] text-[#667781] dark:text-[#8696a0]" data-testid="chat-mood-updated">
                 {view.updatedAt !== null ? `Updated ${formatRelative(view.updatedAt, now)}` : ''}

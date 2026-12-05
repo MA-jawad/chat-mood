@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BadgeController, type ChatRef } from './controller';
 import { BadgeMount, HOST_TAG } from './mount';
 import type { Theme } from './view';
-import type { Message } from '@/lib/schemas';
+import type { Card, Message } from '@/lib/schemas';
 
 const NOW = new Date(2026, 11, 5, 12, 0).getTime();
 let mount: BadgeMount;
@@ -18,6 +18,17 @@ const msg = (id: string, sender: Message['sender'], minutesAgo: number): Message
   text: 't',
   timestamp: NOW - minutesAgo * 60_000,
 });
+const card: Card = {
+  chatId: 'a',
+  platform: 'whatsapp',
+  contactName: 'A',
+  emoji: '😊',
+  mood: 'warm',
+  oneLiner: 'stub line',
+  summary: '',
+  lastMessageId: '1',
+  updatedAt: NOW,
+};
 const header = () => document.querySelector('header')!;
 const badge = () => mount.container.querySelector<HTMLElement>('[data-testid="chat-mood-badge"]');
 const oneLiner = () => mount.container.querySelector('[data-testid="chat-mood-oneliner"]')?.textContent;
@@ -131,6 +142,39 @@ describe('BadgeController', () => {
     expect(badge()?.dataset.state).toBe('error');
     controller.showError({ chatId: 'z', contactName: 'Z' }, 'other');
     expect(oneLiner()).toBe("Can't read this chat.");
+  });
+
+  it('shows a stored card immediately on chat change, then the pending count', () => {
+    const chat: ChatRef = { chatId: 'a', contactName: 'A' };
+    controller.chatChanged(chat, card);
+    expect(badge()?.dataset.state).toBe('card');
+    expect(oneLiner()).toBe('stub line');
+    controller.setPending(chat, 2);
+    expect(mount.container.querySelector('[data-testid="chat-mood-pending-chip"]')?.textContent).toBe('2 new');
+  });
+
+  it('shows "Reading history…" while backfilling, then the result', () => {
+    const chat: ChatRef = { chatId: 'a', contactName: 'A' };
+    controller.chatChanged(chat);
+    controller.chatOpened(chat, [msg('1', 'them', 3)]);
+    controller.setBackfilling(chat, true);
+    expect(badge()?.dataset.state).toBe('backfill');
+    expect(oneLiner()).toBe('Reading history…');
+    controller.setBackfilling(chat, false);
+    expect(badge()?.dataset.state).toBe('placeholder');
+    controller.setCard(chat, card);
+    expect(badge()?.dataset.state).toBe('card');
+  });
+
+  it('hides for an excluded chat (group) and ignores updates for other chats', () => {
+    const chat: ChatRef = { chatId: 'a', contactName: 'A' };
+    controller.chatChanged(chat);
+    controller.setHidden(chat, true);
+    expect(mount.host.isConnected).toBe(false);
+    controller.setCard({ chatId: 'a', contactName: 'A' }, card); // different object: another open
+    expect(controller.currentState).toBeNull();
+    controller.setHidden(chat, false);
+    expect(badge()?.dataset.state).toBe('loading');
   });
 
   it('follows the page theme', () => {
