@@ -11,3 +11,9 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea
+
+# Debug exports contain raw chat text: never commit them. Eval results are local run output.
+chat-mood-debug*.json
+chat-mood-eval*.json
+# Local Claude Code settings
+.claude/settings.local.json
