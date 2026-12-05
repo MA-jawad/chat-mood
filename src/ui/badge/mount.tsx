@@ -21,19 +21,25 @@ const HOST_STYLE = [
   'display: block',
   'box-sizing: border-box',
   'position: relative',
-  'z-index: 2',
+  'z-index: 3',
+  'opacity: 1',
   'flex: 0 0 auto',
   'align-self: flex-end',
-  'margin: 6px 12px 2px auto',
+  'margin: 6px 12px 0 auto',
   'width: fit-content',
   'max-width: min(440px, calc(100% - 24px))',
 ].join('; ');
+
+/** Minimum gap between the badge's bottom edge and the element after it (the message panel). */
+export const GAP_BELOW_PX = 6;
 
 export class BadgeMount {
   readonly host: HTMLElement;
   /** The element React renders into (inside the closed shadow root). Exposed for tests. */
   readonly container: HTMLElement;
   private readonly root: Root;
+  private readonly resizeObserver: ResizeObserver | null;
+  private extraMargin = 0;
 
   constructor(doc: Document = document) {
     this.host = doc.createElement(HOST_TAG);
@@ -44,6 +50,9 @@ export class BadgeMount {
     this.container = doc.createElement('div');
     shadow.append(style, this.container);
     this.root = createRoot(this.container);
+    const RO = doc.defaultView?.ResizeObserver;
+    this.resizeObserver = RO ? new RO(() => this.reserveSpace()) : null;
+    this.resizeObserver?.observe(this.host);
   }
 
   get mounted(): boolean {
@@ -52,8 +61,12 @@ export class BadgeMount {
 
   /** Put the host right after `anchor` unless it is already there. Returns true if it moved. */
   place(anchor: Element): boolean {
-    if (this.host.isConnected && this.host.previousElementSibling === anchor) return false;
+    if (this.host.isConnected && this.host.previousElementSibling === anchor) {
+      this.reserveSpace();
+      return false;
+    }
     anchor.after(this.host);
+    this.reserveSpace();
     return true;
   }
 
@@ -62,6 +75,27 @@ export class BadgeMount {
     flushSync(() => {
       this.root.render(<Badge key={chatIdOf(state)} state={state} theme={theme} now={now} />);
     });
+    this.reserveSpace();
+  }
+
+  /**
+   * Make sure the element after the badge (the message panel) starts fully below it.
+   * Some layouts pull the panel up under the header (negative margin / overlay); in that case
+   * grow the badge's bottom margin by exactly the overlap. Stable: once there is no overlap,
+   * nothing changes, and collapsing/expanding moves the panel by the same amount as the badge.
+   */
+  reserveSpace(): void {
+    if (!this.host.isConnected) return;
+    const next = this.host.nextElementSibling;
+    if (!next) return;
+    const hostRect = this.host.getBoundingClientRect();
+    if (!hostRect.height) return; // no layout (hidden tab, tests without layout)
+    const overlap = hostRect.bottom + GAP_BELOW_PX - next.getBoundingClientRect().top;
+    if (Math.abs(overlap) < 0.5) return;
+    const extra = Math.max(0, this.extraMargin + overlap);
+    if (extra === this.extraMargin) return;
+    this.extraMargin = extra;
+    this.host.style.marginBottom = `${extra}px`;
   }
 
   /** Remove from the page and clear the content (keeps the instance reusable). */
@@ -71,6 +105,7 @@ export class BadgeMount {
   }
 
   destroy(): void {
+    this.resizeObserver?.disconnect();
     this.root.unmount();
     this.host.remove();
   }
