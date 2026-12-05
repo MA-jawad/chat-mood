@@ -37,7 +37,7 @@ card store       chrome.storage.local (Card objects only)
 - `src/entrypoints/popup/`: toolbar popup with the two settings toggles
 
 ## Badge placement
-The badge host `<chat-mood-badge>` is inserted in normal flow right after the chat header inside `#main`, aligned right. It pushes the message panel down by its own height instead of overlaying it, so it never covers the header buttons, the input, or messages. Chat switches are detected synchronously in the MutationObserver callback and rendered with `flushSync`, so the previous chat's badge is never painted. If WhatsApp drops the host on re-render, it is re-inserted on the next mutation batch.
+The badge host `<chat-mood-badge>` is inserted in normal flow right after the chat header inside `#main`, aligned right. It pushes the message panel down by its own height instead of overlaying it, so it never covers the header buttons, the input, or messages. `BadgeMount.reserveSpace()` measures the next sibling and grows the host's bottom margin by any overlap (WhatsApp can pull the panel up under the header), re-checked on render, resize (ResizeObserver) and page mutations. Chat switches are detected synchronously in the MutationObserver callback and rendered with `flushSync`, so the previous chat's badge is never painted. If WhatsApp drops the host on re-render, it is re-inserted on the next mutation batch.
 - `src/assets/tailwind.css`: Tailwind entry, injected into the badge's shadow root
 
 ## WhatsApp Web DOM facts (verified 2026-12-05 from redacted dumps)
@@ -78,5 +78,6 @@ The browser is never auto-launched. Load `.output/<browser>-mv3` manually via "L
 8. **Package and share**
 
 Phase 1 verified on live WhatsApp Web on 2026-12-05 (sender, dates, media, chat switching, no health warnings).
+Phase 2 verified on live WhatsApp Web (position, placeholder, expand/collapse, nothing blocked, chat switching, popup toggle). Follow-up fix: the badge reserves space so the message panel always starts fully below it.
 
-Current phase: **2 (built, awaiting in-browser confirmation)**
+Current phase: **3 (in progress)**
