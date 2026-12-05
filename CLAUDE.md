@@ -100,4 +100,6 @@ The browser is never auto-launched. Load `.output/<browser>-mv3` manually via "L
 Phase 1 verified on live WhatsApp Web on 2026-12-05 (sender, dates, media, chat switching, no health warnings).
 Phase 2 verified on live WhatsApp Web (position, placeholder, expand/collapse, nothing blocked, chat switching, popup toggle). Follow-up fix: the badge reserves space so the message panel always starts fully below it.
 
-Current phase: **3 (in progress)**
+Phase 3 verified on live WhatsApp Web (history backfill, cards, N new, groups hidden, privacy check: `chrome.storage.local` holds only `settings` + `card:*`, no message text). Console times stay 24-hour.
+
+Current phase: **4 (in progress)**
