@@ -112,4 +112,6 @@ Phase 2 verified on live WhatsApp Web (position, placeholder, expand/collapse, n
 
 Phase 3 verified on live WhatsApp Web (history backfill, cards, N new, groups hidden, privacy check: `chrome.storage.local` holds only `settings` + `card:*`, no message text). Console times stay 24-hour.
 
-Current phase: **4 (built, awaiting live verification)**
+Phase 4 verified on live WhatsApp Web (real Gemini Nano cards with correct emojis; understands English + Telugu/Tenglish chats).
+
+Current phase: **4 done**; next is 5 (evaluation with testers).
