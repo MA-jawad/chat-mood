@@ -76,6 +76,11 @@ export class CardCache {
     return this.cards.get(chatId) ?? null;
   }
 
+  /** All cards, most recently updated first. */
+  list(): StoredCard[] {
+    return [...this.cards.values()].sort((a, b) => b.card.updatedAt - a.card.updatedAt);
+  }
+
   subscribe(listener: (chatId: string, card: StoredCard | null) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
