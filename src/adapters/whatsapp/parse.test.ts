@@ -260,7 +260,7 @@ describe('buildMessages', () => {
     expect(buildMessages(oneToOne, ctx).otherSenderCount).toBe(0);
     const group: RawItem[] = [
       ...oneToOne,
-      row({ dataId: 'G1', prePlainText: '[9:02 am, 4/12/2026] Ravi: ', text: 'hey all', tail: 'in', align: 'in' }),
+      row({ dataId: 'G1', prePlainText: '[9:02 am, 4/12/2026] Ravi: ', text: 'hey all', tail: 'in', align: 'left' }),
     ];
     expect(buildMessages(group, ctx).otherSenderCount).toBe(1);
   });
