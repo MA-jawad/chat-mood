@@ -82,6 +82,7 @@ The first time a chat with no card (and no earlier backfill) opens, and "Read hi
 - `.message-in` / `.message-out` and `data-icon` on ticks are gone. Sender signals: `tail-out`/`tail-in` (first bubble of a run only), delivery-tick `<svg><title>wds-ic-read</title>` in `msg-meta` (outgoing only), `data-pre-plain-text` name vs header name, bubble alignment.
 - Rows are virtualized: off-screen rows keep `data-id` but render `<div data-virtualized="true"><div/></div>`. Only rendered rows can be read.
 - `data-pre-plain-text` = `[h:mm am, d/mm/yyyy] Name: ` on the bubble's `.copyable-text`; list items inside a message reuse the attribute with `"1. "`.
+- Groups (verified 2026-12-06): every text bubble carries `data-pre-plain-text` with that sender's name (4 senders checked); the first bubble of each run has `tail-in`; there is no `aria-label="Name:"` sender label in groups, so bubbles without `data-pre-plain-text` take the sender of their run. @mentions and quoted replies are not yet verified in a dump.
 - No chat JID anywhere in the DOM (header, sidebar). `chatId` = `wa:name:<hash of normalized contact name>`.
 - To re-verify selectors, use a redacted DOM-dump console snippet (structure only, text replaced by placeholders). Never paste raw chat HTML.
 
