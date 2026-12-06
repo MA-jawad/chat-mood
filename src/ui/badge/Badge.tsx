@@ -1,6 +1,6 @@
 import { useState, type SyntheticEvent } from 'react';
 import { MOODS, type Mood } from '@/ai/moods';
-import type { Correction, Rating } from '@/lib/feedback';
+import type { Correction, Rating } from '@/lib/feedback-schema';
 import { formatRelative } from '@/lib/format';
 import { badgeView, pendingText, type BadgeState, type Theme } from './view';
 

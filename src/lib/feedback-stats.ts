@@ -4,7 +4,7 @@
  * The true mood of a rated card: 👍 → the card's mood; 👎 → the corrected mood the tester picked
  * (which may equal the card's mood when only the one-liner was wrong).
  */
-import type { FeedbackRecord } from './feedback';
+import type { FeedbackRecord } from './feedback-schema';
 
 export interface Bucket {
   key: string;

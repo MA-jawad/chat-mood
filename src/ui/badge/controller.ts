@@ -6,7 +6,7 @@
  * hidden (excluded group) → read error → "Reading history…" → stored card (+ N new / Analysing… /
  * analysis failed) → "Analysing…" → analysis error → loading → placeholder.
  */
-import type { Correction, Rating } from '@/lib/feedback';
+import type { Correction, Rating } from '@/lib/feedback-schema';
 import type { Card, Message } from '@/lib/schemas';
 import { BadgeMount, type BadgeActions } from './mount';
 import type { BadgeState, Theme } from './view';

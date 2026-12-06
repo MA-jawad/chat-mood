@@ -29,6 +29,8 @@ jobs:
       - run: npm test
       - name: Build zips
         run: npm run zip:all
+      - name: Built files are valid UTF-8 (no lone surrogates, no noncharacters)
+        run: npm run check:encoding
       - name: No network APIs in the bundles
         run: npm run check:network
       - name: Create GitHub Release

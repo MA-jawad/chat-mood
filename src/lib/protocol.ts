@@ -1,6 +1,6 @@
 /** Messages between content scripts / popup and the background service worker. */
 import { z } from 'zod';
-import { Correction, Rating } from './feedback';
+import { Correction, Rating } from './feedback-schema';
 import { ChatInfo, Message, StoredCard } from './schemas';
 
 export const ChatLeftReason = z.enum(['switch', 'closed', 'hidden']);

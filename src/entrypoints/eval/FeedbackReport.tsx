@@ -4,7 +4,7 @@
  * language, chat type and prompt version. Files are read locally; nothing is uploaded.
  */
 import { useState } from 'react';
-import { parseFeedbackExport, type FeedbackExport } from '@/lib/feedback';
+import { parseFeedbackExport, type FeedbackExport } from '@/lib/feedback-schema';
 import { feedbackStats, pct, type Bucket } from '@/lib/feedback-stats';
 
 const cell = 'px-2 py-1';

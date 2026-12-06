@@ -22,5 +22,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:edge
+      - name: Built files are valid UTF-8 (no lone surrogates, no noncharacters)
+        run: npm run check:encoding
       - name: No network APIs in the bundles
         run: npm run check:network

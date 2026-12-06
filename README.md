@@ -72,8 +72,9 @@ Other commands:
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run zip:all` | Chrome and Edge zips in `.output/` |
 | `npm run check:network` | Fail if a built bundle contains a network API |
+| `npm run check:encoding` | Fail if a built file isn't valid UTF-8 for Chrome (also runs after every build) |
 
-**Releases:** bump `version` in `package.json`, commit, then push a tag `v<version>`. GitHub Actions builds both zips and attaches them to a GitHub Release. CI runs typecheck, tests, both builds and the network check on every push and pull request.
+**Releases:** bump `version` in `package.json`, commit, then push a tag `v<version>`. GitHub Actions builds both zips and attaches them to a GitHub Release. CI runs typecheck, tests, both builds, the encoding check and the network check on every push and pull request.
 
 **Eval page:** in the popup, click **Open eval page** (or open `chrome-extension://<id>/eval.html`) and then **Run eval**. It runs 20 built-in synthetic conversations (16 one-to-one, 4 groups; English, Hinglish, Tenglish) through the on-device model and shows accuracy and latency.
 
@@ -107,7 +108,7 @@ All fixtures, few-shot examples and eval conversations are **synthetic**. Never 
 | 3 | Buffer, analysis triggers, card storage, history backfill | ✅ |
 | 4 | On-device AI with Gemini Nano (Prompt API in an offscreen document) | ✅ |
 | 4b | Group chats: group vibe, @mentions and replies to you, follow-ups | ✅ |
-| 5 | Evaluation with testers: 👍/👎 feedback, stats, anonymised export, release zips (0.5.0) | in progress |
+| 5 | Evaluation with testers: 👍/👎 feedback, stats, anonymised export, release zips (0.5.1) | in progress |
 | 6 | Telegram and Gmail adapters | |
 | 7 | Own distilled models (e.g. a WebLLM fallback) | |
 | 8 | Package and share | |

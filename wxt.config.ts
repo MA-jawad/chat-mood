@@ -13,7 +13,14 @@ export default defineConfig({
     plugins: [tailwindcss()],
     // Chrome supports modulepreload natively; the polyfill would add a fetch() of our own chunks.
     // Without it the bundles contain no network APIs at all (easy to audit: no chat data can leave).
-    build: { modulePreload: { polyfill: false } },
+    build: {
+      modulePreload: { polyfill: false },
+      // ASCII-only output: non-ASCII characters in strings, templates and regexes become \u
+      // escapes. Chrome rejects files containing Unicode noncharacters (e.g. U+FFFF, which the
+      // minifier folded from Dexie's String.fromCharCode(65535)) as "not UTF-8 encoded".
+      // Vite 8 minifies with Rolldown/oxc, so this is Rolldown's `charset` (esbuild isn't used).
+      rolldownOptions: { output: { charset: 'ascii' } },
+    },
   }),
   manifest: {
     name: 'Chat Mood',

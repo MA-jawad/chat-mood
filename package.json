@@ -2,7 +2,7 @@
   "name": "chat-mood",
   "description": "Private, on-device mood badge for your chats.",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -15,8 +15,11 @@
     "test:watch": "vitest",
     "postinstall": "wxt prepare",
     "zip:edge": "wxt zip -b edge",
-    "zip:all": "wxt zip && wxt zip -b edge",
-    "check:network": "node tools/check-no-network.mjs"
+    "zip:all": "wxt zip && wxt zip -b edge && node tools/check-output-encoding.mjs",
+    "check:network": "node tools/check-no-network.mjs",
+    "check:encoding": "node tools/check-output-encoding.mjs",
+    "postbuild": "node tools/check-output-encoding.mjs .output/chrome-mv3",
+    "postbuild:edge": "node tools/check-output-encoding.mjs .output/edge-mv3"
   },
   "dependencies": {
     "dexie": "4.4.7",

@@ -6,7 +6,7 @@
 import type { ChatStatus, ToBackground } from '@/lib/protocol';
 import { ChatStatus as ChatStatusSchema } from '@/lib/protocol';
 import type { ChatInfo, Message, Platform, StoredCard } from '@/lib/schemas';
-import type { Correction, Rating } from '@/lib/feedback';
+import type { Correction, Rating } from '@/lib/feedback-schema';
 import { detectMentions, mergeLids, parseMyNames } from '@/lib/mentions';
 import type { Settings } from '@/lib/settings';
 import type { BackfillResult } from './backfill';

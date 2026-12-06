@@ -67,6 +67,7 @@ The badge host `<chat-mood-badge>` is inserted in normal flow right after the ch
 - Analyzer selection per analysis: Gemini Nano if `available`, else the labelled stub. A failed AI analysis keeps the previous card and shows the error (no silent fallback to the stub). Previous summaries are passed as memory only to the analyzer that wrote them.
 - `StoredCard` records `analyzer` and `model`; AI cards also have `confidence` and optional `openLoop`. "Re-analyse all stub cards" sets `needsReanalysis`; the content script then re-analyses from the messages on screen when that chat is open.
 - Bundles contain no network APIs (modulepreload polyfill disabled); keep it that way.
+- Build output is ASCII-only (`build.rolldownOptions.output.charset: 'ascii'` in `wxt.config.ts`; Vite 8 minifies with Rolldown/oxc, not esbuild). Chrome rejects a content script containing a Unicode noncharacter (e.g. U+FFFF) as "isn't UTF-8 encoded": that happened in 0.5.0 when Dexie (`String.fromCharCode(65535)`, folded to a raw U+FFFF by the minifier) got bundled into the content script. `npm run build` / `build:edge` now run `tools/check-output-encoding.mjs` afterwards (also in CI and release): fails on invalid UTF-8, BOM, lone surrogates or noncharacters. Keep Dexie out of the content script: shared feedback schemas live in `src/lib/feedback-schema.ts` (no storage code).
 
 ## Group chats (Phase 4b)
 - Each incoming `Message` carries `senderName` (from `data-pre-plain-text`; carried forward to media bubbles of the same run). `quotesMe` = the quoted message's author label is "You" (`quotedAuthor` selector, English UI). `mentionsMe`: the adapter reads mention spans as `{name, lid}`; the content script (`detectMentions`) flags a mention as mine by learned lid first (`settings.myLids`, max 5), else when the normalised name (symbols/emoji stripped, lower-case) contains every word of one of my names (popup "Your name in group @mentions"). A name match with a lid stores that lid. Without mention spans it falls back to the text after "@". Raw `mentions` are stripped before messages go to the background.
@@ -79,7 +80,7 @@ The badge host `<chat-mood-badge>` is inserted in normal flow right after the ch
 - `PROMPT_VERSION` (`src/ai/prompt.ts`) is stored on every AI card and feedback record: **bump it whenever a system prompt, few-shot, transcript format or schema changes.**
 - Conversation text is saved with feedback only while "Save anonymised conversation with feedback" is on: each analysis keeps `{names, anonymised input}` in `chrome.storage.session` (`context:<chatId>`, memory only) for feedback on that card.
 - Popup: Stats (ratings, 👍 rate per mood/language/chat type), "Export feedback (JSON)" (`chat-mood-feedback/1`, random per-install tester id). Eval page: "Import feedback files" → combined stats, confusion table, per language / chat type / prompt version (`src/lib/feedback-stats.ts`). "Delete all" clears feedback too.
-- Release: version in `package.json` (0.5.0). `npm run zip:all` → `.output/chat-mood-<v>-chrome.zip` / `-edge.zip`. `npm run check:network` (tools/check-no-network.mjs) fails if a bundle contains a network API. CI (`.github/workflows/ci.yml`): typecheck, tests, both builds, network check on every push/PR. Release (`release.yml`): tag `v<version>` (must match package.json) → zips attached to a GitHub Release. Tester instructions: `TESTERS.md`.
+- Release: version in `package.json` (0.5.1; 0.5.0's zips were rejected by Chrome, see above). `npm run zip:all` → `.output/chat-mood-<v>-chrome.zip` / `-edge.zip`. `npm run check:network` (tools/check-no-network.mjs) fails if a bundle contains a network API. CI (`.github/workflows/ci.yml`): typecheck, tests, both builds, encoding check, network check on every push/PR. Release (`release.yml`): tag `v<version>` (must match package.json) → zips attached to a GitHub Release. Tester instructions: `TESTERS.md`.
 
 ## History backfill
 The first time a chat with no card (and no earlier backfill) opens, and "Read history on first open" is on, the content script scrolls the message panel up until 2 sessions back, 80 messages, or 7 days (or chat start / 45 s timeout), then restores the scroll position exactly (bottom, or the same message at the same offset). The badge shows "📖 Reading history…". It stops immediately on user wheel/touch/key/pointer input, chat switch, or tab hide, and then does not restore (the user has taken over). Messages read meanwhile are held and sent in one `chatOpened`.
@@ -108,7 +109,7 @@ The first time a chat with no card (and no earlier backfill) opens, and "Read hi
 - `npm run dev` / `npm run dev:edge` watch and rebuild (no browser auto-launch: `webExt.disabled: true`)
 - `npm test` runs Vitest
 - `npm run typecheck` runs `tsc --noEmit`
-- `npm run zip:all` builds the Chrome and Edge zips; `npm run check:network` checks the builds for network APIs
+- `npm run zip:all` builds the Chrome and Edge zips; `npm run check:network` checks the builds for network APIs; `npm run check:encoding` checks every built file is Chrome-valid UTF-8 (runs automatically after `build`)
 
 The browser is never auto-launched. Load `.output/<browser>-mv3` manually via "Load unpacked".
 
@@ -132,4 +133,4 @@ Phase 4 verified on live WhatsApp Web (real Gemini Nano cards with correct emoji
 
 Phase 4b (group chats) verified on live WhatsApp Web (sender names, @mentions by name and learned lid, follow-ups for questions to me, group limits, eval, privacy check).
 
-Current phase: **5 (feedback + release 0.5.0) built, awaiting live verification**.
+Current phase: **5 (feedback + release 0.5.1) built, awaiting live verification**.
