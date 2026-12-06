@@ -108,7 +108,7 @@ All fixtures, few-shot examples and eval conversations are **synthetic**. Never 
 | 3 | Buffer, analysis triggers, card storage, history backfill | ✅ |
 | 4 | On-device AI with Gemini Nano (Prompt API in an offscreen document) | ✅ |
 | 4b | Group chats: group vibe, @mentions and replies to you, follow-ups | ✅ |
-| 5 | Evaluation with testers: 👍/👎 feedback, stats, anonymised export, release zips (0.5.1) | in progress |
+| 5 | Evaluation with testers: 👍/👎 feedback, stats, anonymised export, release zips (0.5.1) | ✅ tooling (testing ongoing) |
 | 6 | Telegram and Gmail adapters | |
 | 7 | Own distilled models (e.g. a WebLLM fallback) | |
 | 8 | Package and share | |

@@ -133,4 +133,6 @@ Phase 4 verified on live WhatsApp Web (real Gemini Nano cards with correct emoji
 
 Phase 4b (group chats) verified on live WhatsApp Web (sender names, @mentions by name and learned lid, follow-ups for questions to me, group limits, eval, privacy check).
 
-Current phase: **5 (feedback + release 0.5.1) built, awaiting live verification**.
+Phase 5 tooling verified live on v0.5.1 (ratings, feedback-form key isolation, stats, conversation toggle off/on, names in message text masked, export clean, eval import, delete all). Tester rollout ongoing.
+
+Current phase: **6a (Telegram Web A adapter)**: waiting for redacted Telegram DOM dumps before writing selectors.
