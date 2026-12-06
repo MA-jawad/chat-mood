@@ -46,7 +46,19 @@ function Toggle({ label, description, checked, disabled, onChange }: ToggleProps
 }
 
 /** "My names" for @mention detection in groups. Saved when the field loses focus or on Enter. */
-function MyNamesField({ value, disabled, onSave }: { value: string; disabled: boolean; onSave(value: string): void }) {
+function MyNamesField({
+  value,
+  lids,
+  disabled,
+  onSave,
+  onForgetLids,
+}: {
+  value: string;
+  lids: number;
+  disabled: boolean;
+  onSave(value: string): void;
+  onForgetLids(): void;
+}) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const save = () => {
@@ -72,6 +84,14 @@ function MyNamesField({ value, disabled, onSave }: { value: string; disabled: bo
           if (e.key === 'Enter') save();
         }}
       />
+      {lids > 0 && (
+        <span className="mt-1 flex items-center justify-between text-[10px] text-gray-500 dark:text-gray-400" data-testid="my-lids">
+          Recognises your mentions by WhatsApp id too ({lids} learned).
+          <button type="button" className="underline" disabled={disabled} onClick={onForgetLids}>
+            Forget
+          </button>
+        </span>
+      )}
     </label>
   );
 }
@@ -185,7 +205,13 @@ export function App() {
           onChange={(includeGroups) => set({ includeGroups })}
         />
         {(settings?.includeGroups ?? true) && (
-          <MyNamesField value={settings?.myNames ?? ''} disabled={!settings} onSave={(myNames) => set({ myNames })} />
+          <MyNamesField
+            value={settings?.myNames ?? ''}
+            lids={settings?.myLids.length ?? 0}
+            disabled={!settings}
+            onSave={(myNames) => set({ myNames })}
+            onForgetLids={() => set({ myLids: [] })}
+          />
         )}
         <Toggle
           label="Debug mode"

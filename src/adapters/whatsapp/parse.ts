@@ -2,7 +2,7 @@
  * Pure WhatsApp parsing logic. No DOM access here: the DOM layer (dom.ts) turns the page
  * into plain RawItem objects, and these functions turn RawItems into Message objects.
  */
-import { Message, type Sender } from '@/lib/schemas';
+import { Message, type Mention, type Sender } from '@/lib/schemas';
 import { SELF_QUOTE_LABELS } from './selectors';
 
 export type DateOrder = 'dmy' | 'mdy' | 'ymd';
@@ -37,6 +37,8 @@ export interface RawRow {
   align: 'left' | 'right' | null;
   /** Author label of a quoted (replied-to) message, e.g. "You". */
   quotedAuthor?: string | null;
+  /** @mentions in the message body. */
+  mentions?: Mention[];
 }
 
 export interface RawDivider {
@@ -411,6 +413,7 @@ export function buildMessages(items: RawItem[], ctx: BuildContext): BuildResult 
       timestamp,
       senderName: sender === 'them' ? runSender : null,
       quotesMe: isSelfQuote(item.quotedAuthor) || undefined,
+      mentions: item.mentions?.length ? item.mentions : undefined,
     });
     if (!parsed.success) {
       skipped.invalid++;

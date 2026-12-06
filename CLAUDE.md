@@ -44,7 +44,7 @@ card store       chrome.storage.local (Card objects only)
 - `src/content/`: `app.ts` (site-agnostic orchestrator: adapter events → background, backfill, badge), `backfill.ts` (history backfill scroller)
 - `src/lib/mentions.ts`: @mention detection from message text against "my names" (settings)
 - `src/lib/message-cache.ts`: in-memory per-chat dedupe by message id (never persisted)
-- `src/lib/settings.ts`: `showBadge` (on), `readHistory` (on), `includeGroups` (on), `myNames` (""), `debugMode` (off) in `chrome.storage.local` under `settings`
+- `src/lib/settings.ts`: `showBadge` (on), `readHistory` (on), `includeGroups` (on), `myNames` (""), `myLids` ([], learned), `debugMode` (off) in `chrome.storage.local` under `settings`
 - `src/ui/badge/`: `view.ts` (badge states: loading, backfill, placeholder, card + pending count, error → display), `Badge.tsx` (React), `badge.css` (Tailwind, injected into a closed shadow root), `mount.tsx` (shadow host, synchronous render), `controller.ts` (state + re-mount + theme, site-agnostic)
 - `src/entrypoints/popup/`: toolbar popup: four settings toggles, saved cards list, "Export debug data (JSON)", "Delete all Chat Mood data"
 
@@ -69,7 +69,7 @@ The badge host `<chat-mood-badge>` is inserted in normal flow right after the ch
 - Bundles contain no network APIs (modulepreload polyfill disabled); keep it that way.
 
 ## Group chats (Phase 4b)
-- Each incoming `Message` carries `senderName` (from `data-pre-plain-text`; carried forward to media bubbles of the same run). `quotesMe` = the quoted message's author label is "You" (`quotedAuthor` selector, English UI). `mentionsMe` = the text contains "@<one of my names>" (popup field "Your name in group @mentions"); set in the content script (`markMentions`).
+- Each incoming `Message` carries `senderName` (from `data-pre-plain-text`; carried forward to media bubbles of the same run). `quotesMe` = the quoted message's author label is "You" (`quotedAuthor` selector, English UI). `mentionsMe`: the adapter reads mention spans as `{name, lid}`; the content script (`detectMentions`) flags a mention as mine by learned lid first (`settings.myLids`, max 5), else when the normalised name (symbols/emoji stripped, lower-case) contains every word of one of my names (popup "Your name in group @mentions"). A name match with a lid stores that lid. Without mention spans it falls back to the text after "@". Raw `mentions` are stripped before messages go to the background.
 - `GroupAnalyzer` (name `gemini-nano-group`): Gemini Nano with its own system prompt, JSON schema and synthetic few-shots: mood = overall group vibe, oneLiner = topic + anything that needs me, summary = topics + anyone upset/stressed, openLoop = questions/@mentions for me or replies I owe. Transcript lines are `[hh:mm] Name: [mentions you] [replying to you] text`; senders shown as phone numbers become "Unsaved contact N".
 - Limits: newest 80 messages per analysis (older buffered ones are dropped), at most one analysis per group per 5 min, no history backfill for groups.
 
@@ -82,9 +82,9 @@ The first time a chat with no card (and no earlier backfill) opens, and "Read hi
 - `.message-in` / `.message-out` and `data-icon` on ticks are gone. Sender signals: `tail-out`/`tail-in` (first bubble of a run only), delivery-tick `<svg><title>wds-ic-read</title>` in `msg-meta` (outgoing only), `data-pre-plain-text` name vs header name, bubble alignment.
 - Rows are virtualized: off-screen rows keep `data-id` but render `<div data-virtualized="true"><div/></div>`. Only rendered rows can be read.
 - `data-pre-plain-text` = `[h:mm am, d/mm/yyyy] Name: ` on the bubble's `.copyable-text`; list items inside a message reuse the attribute with `"1. "`.
-- Groups (verified 2026-12-06): every text bubble carries `data-pre-plain-text` with that sender's name (4 senders checked); the first bubble of each run has `tail-in`; there is no `aria-label="Name:"` sender label in groups, so bubbles without `data-pre-plain-text` take the sender of their run. @mentions and quoted replies are not yet verified in a dump.
+- Groups (verified 2026-12-06): every text bubble carries `data-pre-plain-text` with that sender's name (4 senders checked); the first bubble of each run has `tail-in`; there is no `aria-label="Name:"` sender label in groups, so bubbles without `data-pre-plain-text` take the sender of their run. @mention spans (verified 2026-12-06) carry `data-plain-text` = "@" + display name (may include decorative symbols/emoji) and `data-app-text-template` = `<id>@lid`. Quoted replies in groups are not yet verified in a dump.
 - No chat JID anywhere in the DOM (header, sidebar). `chatId` = `wa:name:<hash of normalized contact name>`.
-- To re-verify selectors, use a redacted DOM-dump console snippet (structure only, text replaced by placeholders). Never paste raw chat HTML.
+- To re-verify selectors, use `tools/redacted-dump.js` (paste into the WhatsApp tab's console): structure only, names aliased, every non-structural attribute value reduced to its shape. Never paste raw chat HTML.
 
 ## Rules
 - **Read-only on chat sites.** Never send, click, type into, or modify anything on the page. The only DOM change allowed is mounting our own Shadow DOM badge host. **The single exception** is history backfill (see above): scrolling the message panel's `scrollTop` and restoring it. Nothing else may ever change the page.

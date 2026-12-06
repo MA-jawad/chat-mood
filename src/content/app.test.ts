@@ -3,7 +3,7 @@ import type { ChatStatus, ToBackground } from '@/lib/protocol';
 import type { Card, Message, StoredCard } from '@/lib/schemas';
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings';
 import type { BackfillResult } from './backfill';
-import { ContentApp, type BackfillRun, type BadgePort, type ChatRef } from './app';
+import { ContentApp, type BackfillRun, type BadgePort, type ChatRef, type ContentAppDeps } from './app';
 
 const T0 = new Date(2026, 11, 5, 10, 0).getTime();
 const msg = (id: string, chatId = 'wa:a'): Message => ({ id, chatId, platform: 'whatsapp', sender: 'them', text: 't', timestamp: T0 });
@@ -75,7 +75,11 @@ beforeEach(() => {
     setAnalysisError: vi.fn(),
   };
   backfill = makeBackfill();
-  app = new ContentApp({
+  app = new ContentApp(deps());
+});
+
+function deps(): ContentAppDeps {
+  return {
     platform: 'whatsapp',
     badge,
     send: async (m) => {
@@ -86,8 +90,8 @@ beforeEach(() => {
     getSettings: () => settings,
     createBackfill: () => backfill,
     isHidden: () => hidden,
-  });
-});
+  };
+}
 
 const chatA: ChatRef = { chatId: 'wa:a', contactName: 'A' };
 const chatB: ChatRef = { chatId: 'wa:b', contactName: 'B' };
@@ -197,6 +201,18 @@ describe('ContentApp', () => {
     const newer = sent.find((m) => m.type === 'newMessages');
     expect(opened?.type === 'chatOpened' && opened.messages[0]?.mentionsMe).toBe(true);
     expect(newer?.type === 'newMessages' && newer.messages.map((m) => !!m.mentionsMe)).toEqual([false, true]);
+  });
+
+  it('learns my mention id from a name match and saves it', async () => {
+    const saved: string[][] = [];
+    app = new ContentApp({ ...deps(), saveMyLids: (lids) => void saved.push(lids) });
+    settings.myNames = 'Sam';
+    app.onChatChange(chatA);
+    await open(chatA, [{ ...msg('m1'), mentions: [{ name: '°•○● Sam Patel', lid: '555' }] }], true);
+    expect(saved).toEqual([['555']]);
+    const opened = sent.find((m) => m.type === 'chatOpened');
+    expect(opened?.type === 'chatOpened' && opened.messages[0]).toMatchObject({ mentionsMe: true });
+    expect(opened?.type === 'chatOpened' && 'mentions' in opened.messages[0]!).toBe(false);
   });
 
   it('tab hidden → chatLeft:hidden; visible again → chatOpened', async () => {

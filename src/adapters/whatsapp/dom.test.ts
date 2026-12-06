@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { checkSelectorHealth, extractText, readHeader, readItems } from './dom';
+import { checkSelectorHealth, extractText, readHeader, readItems, readMentions } from './dom';
 import { buildMessages, chatIdFor, type RawRow } from './parse';
 
 // Vitest runs from the project root.
@@ -132,5 +132,22 @@ describe('checkSelectorHealth', () => {
   it('reports missing message bubbles', () => {
     main().querySelectorAll('[data-testid="msg-container"]').forEach((e) => e.removeAttribute('data-testid'));
     expect(checkSelectorHealth(document).map((i) => i.key)).toEqual(['msgContainer']);
+  });
+});
+
+describe('readMentions', () => {
+  it('reads name (symbols kept for matching later) and lid from mention spans, ignoring quoted ones', () => {
+    // Synthetic structure based on a redacted group dump (2026-12-06).
+    document.body.innerHTML = `
+      <div data-testid="msg-container" id="c">
+        <div data-testid="quoted-message"><span data-testid="selectable-text"><span data-plain-text="@Quoted" data-app-text-template="999@lid">@Quoted</span></span></div>
+        <span data-testid="selectable-text" id="body">hi <span data-plain-text="@°•○● Sam Patel" data-app-text-template="{{123456789@lid}}">@°•○● Sam Patel</span> and
+          <span data-plain-text="@Priya">@Priya</span></span>
+      </div>`;
+    const c = document.getElementById('c')!;
+    expect(readMentions(document.getElementById('body')!, c)).toEqual([
+      { name: '°•○● Sam Patel', lid: '123456789' },
+      { name: 'Priya', lid: null },
+    ]);
   });
 });

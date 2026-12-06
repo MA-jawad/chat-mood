@@ -11,6 +11,8 @@ export const Settings = z.object({
   includeGroups: z.boolean().default(true),
   /** My name(s) as they appear in group @mentions, comma-separated (e.g. "Jawad, +91 90000 00000"). */
   myNames: z.string().max(200).default(''),
+  /** My WhatsApp mention ids ("lid"), learned from mentions whose name matched myNames. Local only. */
+  myLids: z.array(z.string().max(64)).max(5).default([]),
   /** Debug mode: also save raw messages and analysis runs to IndexedDB for evaluation. */
   debugMode: z.boolean().default(false),
 });

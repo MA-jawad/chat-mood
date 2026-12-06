@@ -6,7 +6,7 @@
 import type { ChatStatus, ToBackground } from '@/lib/protocol';
 import { ChatStatus as ChatStatusSchema } from '@/lib/protocol';
 import type { ChatInfo, Message, Platform, StoredCard } from '@/lib/schemas';
-import { markMentions, parseMyNames } from '@/lib/mentions';
+import { detectMentions, mergeLids, parseMyNames } from '@/lib/mentions';
 import type { Settings } from '@/lib/settings';
 import type { BackfillResult } from './backfill';
 
@@ -51,6 +51,8 @@ export interface ContentAppDeps {
   /** A backfill for the open chat, or null if the page has no scrollable panel. */
   createBackfill(): BackfillRun | null;
   isHidden(): boolean;
+  /** Save learned mention ids (settings.myLids). */
+  saveMyLids?(lids: string[]): Promise<unknown> | void;
   log?(message: string, ...args: unknown[]): void;
 }
 
@@ -70,6 +72,8 @@ interface ActiveChat {
 
 export class ContentApp {
   private active: ActiveChat | null = null;
+  /** Learned lids not yet visible in settings (saving is async). */
+  private readonly pendingLids: string[] = [];
   private readonly log: (message: string, ...args: unknown[]) => void;
 
   constructor(private readonly deps: ContentAppDeps) {
@@ -200,9 +204,17 @@ export class ContentApp {
     if (entry?.info?.isGroup) this.deps.badge.setHidden(entry.chat, !settings.includeGroups);
   }
 
-  /** Flag messages that @mention me (names from settings). */
+  /** Flag messages that @mention me (learned lids, then names from settings); learn my lid from name matches. */
   private mark(messages: Message[]): Message[] {
-    return markMentions(messages, parseMyNames(this.deps.getSettings().myNames));
+    const settings = this.deps.getSettings();
+    const known = [...settings.myLids, ...this.pendingLids];
+    const { messages: marked, learnedLids } = detectMentions(messages, { names: parseMyNames(settings.myNames), lids: known });
+    if (learnedLids.length) {
+      this.pendingLids.push(...learnedLids);
+      this.log(`learned ${learnedLids.length} mention id(s) for you from a name match`);
+      void this.deps.saveMyLids?.(mergeLids(settings.myLids, learnedLids));
+    }
+    return marked;
   }
 
   private applyStatus(entry: ActiveChat, status: ChatStatus): void {

@@ -2,7 +2,8 @@
  * WhatsApp DOM reading. Strictly read-only: queries, text and layout reads only.
  * Never click, focus, scroll, type, or mutate the page here.
  */
-import { DIVIDER_MAX_LENGTH, ICON_PATTERNS, SELECTORS, STATUS_ARIA_LABELS, type SelectorKey } from './selectors';
+import { DIVIDER_MAX_LENGTH, ICON_PATTERNS, MENTION_LID_RE, SELECTORS, STATUS_ARIA_LABELS, type SelectorKey } from './selectors';
+import type { Mention } from '@/lib/schemas';
 import type { RawItem, RawRow } from './parse';
 import { isDarkColor } from '@/lib/color';
 
@@ -187,6 +188,7 @@ export function readRow(row: Element, panel: Element | null = null): RawRow {
     hasStatusIcon: false,
     align: null,
     quotedAuthor: null,
+    mentions: [],
   };
   if (base.virtualized) return base;
 
@@ -227,7 +229,18 @@ export function readRow(row: Element, panel: Element | null = null): RawRow {
     hasStatusIcon,
     align: readAlign(container, panel),
     quotedAuthor: quotedAuthorEl ? extractText(quotedAuthorEl) || null : null,
+    mentions: textEl ? readMentions(textEl, container) : [],
   };
+}
+
+/** @mention spans in a message body (not in a quoted message): display name + WhatsApp lid. */
+export function readMentions(body: Element, boundary: Element): Mention[] {
+  const els = outermost(queryAny(body, 'mention')).filter((e) => !isExcluded(e, boundary));
+  return els.map((e) => {
+    const name = (e.getAttribute('data-plain-text') || extractText(e)).replace(/^\s*@/, '').trim();
+    const lid = (e.getAttribute('data-app-text-template') || '').match(MENTION_LID_RE)?.[1] ?? null;
+    return { name, lid };
+  });
 }
 
 /**

@@ -8,6 +8,10 @@ export type Platform = z.infer<typeof Platform>;
 export const Sender = z.enum(['me', 'them']);
 export type Sender = z.infer<typeof Sender>;
 
+/** An @mention inside a message: the mentioned person's display name and WhatsApp id ("lid"), if shown. */
+export const Mention = z.object({ name: z.string(), lid: z.string().nullable() });
+export type Mention = z.infer<typeof Mention>;
+
 /**
  * A single chat message read from the page.
  * Lives in memory only: never persisted to disk outside debug mode.
@@ -22,7 +26,9 @@ export const Message = z.object({
   timestamp: z.number().int().nonnegative(),
   /** Display name of the sender of an incoming message (from data-pre-plain-text). Needed in groups. */
   senderName: z.string().nullable().optional(),
-  /** The message @mentions me (one of my names from settings). */
+  /** @mentions read from the page. Content script only: removed before messages reach the background. */
+  mentions: z.array(Mention).optional(),
+  /** The message @mentions me (my learned lid, or one of my names from settings). */
   mentionsMe: z.boolean().optional(),
   /** The message quotes (replies to) one of my messages. */
   quotesMe: z.boolean().optional(),

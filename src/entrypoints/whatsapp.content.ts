@@ -5,7 +5,7 @@ import type { Message } from '@/lib/schemas';
 import { CardCache } from '@/lib/card-store';
 import { formatDateTime } from '@/lib/format';
 import { ChatStatus, type ToBackground, type ToContent } from '@/lib/protocol';
-import { getSettings, watchSettings } from '@/lib/settings';
+import { getSettings, updateSettings, watchSettings } from '@/lib/settings';
 import { findBadgeAnchor, query, queryAll, readTheme } from '@/adapters/whatsapp/dom';
 import { WhatsAppWatcher } from '@/adapters/whatsapp/watcher';
 import { ContentApp } from '@/content/app';
@@ -42,6 +42,7 @@ export default defineContentScript({
       getCard: (chatId) => cards.get(chatId),
       getSettings: () => settings,
       isHidden: () => document.visibilityState === 'hidden',
+      saveMyLids: (myLids) => updateSettings({ myLids }),
       log: (message, ...args) => console.log(`${TAG} ${message}`, ...args),
       createBackfill() {
         const main = query(document, 'main');

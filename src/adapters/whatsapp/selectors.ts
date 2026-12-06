@@ -45,6 +45,12 @@ export const SELECTORS = {
    * quoted-message > … > span[dir=auto] holds the author, and the quoted text is a selectable-text span.
    */
   quotedAuthor: ['[data-testid="quoted-message"] span[dir="auto"]:not([data-testid="selectable-text"])'],
+  /**
+   * @mention spans in a message body (verified 2026-12-06 from a redacted group dump):
+   * data-plain-text = "@" + the mentioned person's display name (may contain symbols/emoji),
+   * data-app-text-template = "<id>@lid" (WhatsApp's stable id for that person).
+   */
+  mention: ['[data-app-text-template*="@lid"]', 'span[data-plain-text^="@"]'],
   /** Time + delivery status at the bottom of a bubble. */
   msgMeta: ['[data-testid="msg-meta"]'],
   /** Bubble tail markers (only on the first bubble of a run). */
@@ -90,6 +96,9 @@ export const STATUS_ARIA_LABELS = ['read', 'delivered', 'sent', 'pending'] as co
 
 /** Author label WhatsApp shows on a quote of one of my own messages (English UI; lower-case). */
 export const SELF_QUOTE_LABELS = ['you'] as const;
+
+/** Extracts the id from a mention's data-app-text-template, e.g. "123456789@lid" → "123456789". */
+export const MENTION_LID_RE = /([\w.-]+)@lid\b/;
 
 /** Max length of a non-message row's text for it to count as a date divider ("Today", "4/12/2026"). */
 export const DIVIDER_MAX_LENGTH = 40;
