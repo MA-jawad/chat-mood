@@ -121,7 +121,7 @@ The browser is never auto-launched. Load `.output/<browser>-mv3` manually via "L
 3. **Buffer + storage**: background SW buffers messages, decides when to analyse, and stores `Card`s in `chrome.storage.local`.
 4. **On-device AI**: Chrome Gemini Nano Prompt API in an offscreen document; fallback WebLLM.
 5. **Evaluation with testers**
-6. **Telegram + Gmail** adapters
+6. **Telegram + Gmail** adapters (6a Telegram: paused; 6b Gmail)
 7. **Own distilled models**
 8. **Package and share**
 
@@ -136,4 +136,6 @@ Phase 4b (group chats) verified on live WhatsApp Web (sender names, @mentions by
 
 Phase 5 tooling verified live on v0.5.1 (ratings, feedback-form key isolation, stats, conversation toggle off/on, names in message text masked, export clean, eval import, delete all). Tester rollout ongoing.
 
-Current phase: **6a (Telegram Web A adapter)**: waiting for redacted Telegram DOM dumps before writing selectors.
+Phase 6a (Telegram Web A, web.telegram.org/a/) is **paused**: no Telegram test data (no 1:1 chats to dump). `tools/redacted-dump-telegram.js` (+ leak test) is ready for when it resumes; no Telegram selectors were written.
+
+Current phase: **6b (Gmail adapter, mail.google.com)**: waiting for redacted Gmail DOM dumps before writing selectors.
