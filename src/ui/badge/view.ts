@@ -51,6 +51,10 @@ export interface BadgeView {
   canReanalyse: boolean;
   /** Extra line in the expanded view (e.g. why the last analysis failed). */
   notice: string | null;
+  /** Show 👍/👎 (a real card, not while analysing). */
+  canRate: boolean;
+  /** My rating of this card, if any. */
+  rating: 'up' | 'down' | null;
 }
 
 export const ANALYSING_EMOJI = '🧠';
@@ -86,6 +90,8 @@ const SIMPLE = {
   openLoop: null,
   canReanalyse: false,
   notice: null,
+  canRate: false,
+  rating: null,
 } as const;
 
 export function badgeView(state: BadgeState, now: number): BadgeView {
@@ -112,6 +118,8 @@ export function badgeView(state: BadgeState, now: number): BadgeView {
         openLoop: null,
         canReanalyse: false,
         notice: null,
+        canRate: false,
+        rating: null,
       };
     case 'card': {
       const failed = !state.analysing && !!state.analysisError;
@@ -128,6 +136,8 @@ export function badgeView(state: BadgeState, now: number): BadgeView {
         openLoop: state.card.openLoop ?? null,
         canReanalyse: !state.analysing,
         notice: failed ? state.analysisError! : null,
+        canRate: !state.analysing,
+        rating: state.card.rating ?? null,
       };
     }
     case 'error':

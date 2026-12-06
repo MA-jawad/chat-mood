@@ -10,6 +10,7 @@ import { browser } from '#imports';
 import type { Analyzer, AnalyzerInput, AnalyzerOutput } from '@/analysis/analyzer';
 import { GEMINI_NANO } from '@/ai/gemini-nano-analyzer';
 import { GEMINI_NANO_GROUP } from '@/ai/group-analyzer';
+import { PROMPT_VERSION } from '@/ai/prompt';
 import { OFFSCREEN_PATH, OFFSCREEN_TARGET, type OffscreenReply, type ToOffscreen } from '@/ai/offscreen-protocol';
 import { getLanguageModel } from '@/ai/prompt-api';
 import { AiRunner } from '@/ai/runner';
@@ -127,6 +128,7 @@ export class AiAnalyzerSource implements AnalyzerSource {
     return {
       name: group ? GEMINI_NANO_GROUP : GEMINI_NANO,
       model: status.model,
+      promptVersion: PROMPT_VERSION,
       analyze: (input) => this.host.analyze({ ...input, isGroup: group }),
     };
   }

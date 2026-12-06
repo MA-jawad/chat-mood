@@ -8,6 +8,7 @@ import { getStoredCard, listStoredCards } from '@/lib/card-store';
 import { clearDebugData, readDebugData, saveDebugMessages, saveDebugRun } from '@/lib/debug-db';
 import type { ChatInfo, Message } from '@/lib/schemas';
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings';
+import type { FeedbackRecord } from '@/lib/feedback';
 import { ChatService, type Scheduler } from './chat-service';
 import { deleteAllData } from './delete-all';
 
@@ -419,5 +420,49 @@ describe('on-device AI (Phase 4)', () => {
     await svc.reanalyse(chat, [msg('b')], 4);
     expect(await getStoredCard(chat.chatId)).toMatchObject({ analyzer: 'gemini-nano' });
     expect((await getStoredCard(chat.chatId))?.needsReanalysis).toBeUndefined();
+  });
+});
+
+describe('feedback (Phase 5)', () => {
+  it('stores an anonymised record, marks the card rated, keeps conversations out unless opted in', async () => {
+    const saved: FeedbackRecord[] = [];
+    service = new ChatService({
+      analyzer: {
+        name: 'gemini-nano',
+        model: 'Gemini Nano · Chrome 148',
+        promptVersion: '4b.1',
+        analyze: async () => ({ emoji: '😫', mood: 'stressed', oneLiner: 'Asha was stressed; call 9000000000.', summary: 'Asha Rao is worried.' }),
+      },
+      scheduler,
+      getSettings: async () => settings,
+      now: () => now,
+      feedback: { save: async (r) => void saved.push(r) },
+    });
+    await service.chatOpened(chat, [msg('kal results hai, bahut tension yaar'), msg('tension mat le', 'me')], false, 1);
+    await service.chatLeft(chat.chatId, 'switch', 1);
+    const card = await getStoredCard(chat.chatId);
+    expect(card).toMatchObject({ promptVersion: '4b.1', chatType: '1:1', language: 'Hinglish' });
+
+    const status = await service.submitFeedback(chat.chatId, 'down', { mood: 'worried', oneLinerWrong: true, oneLiner: 'Asha was worried' });
+    expect(status.card?.card.rating).toBe('down');
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      rating: 'down',
+      correction: { mood: 'worried', oneLinerWrong: true, oneLiner: 'Person1 was worried' },
+      chatType: '1:1',
+      language: 'Hinglish',
+      analyzer: 'gemini-nano',
+      promptVersion: '4b.1',
+      card: { mood: 'stressed', oneLiner: 'Person1 was stressed; call [phone].', summary: 'Person1 is worried.' },
+      conversation: null,
+    });
+    expect(JSON.stringify(saved[0])).not.toMatch(/Asha|Rao|wa:name/);
+
+    settings.saveConversations = true;
+    now += 60 * MIN;
+    await service.reanalyse(chat, [msg('Asha here')], 1);
+    await service.submitFeedback(chat.chatId, 'up', null);
+    expect(saved[1]?.conversation?.conversations[0]?.[0]).toMatchObject({ from: 'Person1' });
+    expect(JSON.stringify(saved[1])).not.toMatch(/Asha|Rao/);
   });
 });

@@ -4,6 +4,7 @@
  * level). Raw messages live here and nowhere else (outside debug mode).
  */
 import { browser, storage } from '#imports';
+import type { AnonymisedInput } from './anonymise';
 import type { ChatInfo, Message } from './schemas';
 
 export interface ChatBuffer {
@@ -48,6 +49,26 @@ export async function setTabChat(tabId: number, chatId: string | null): Promise<
   if (chatId) tabs[String(tabId)] = chatId;
   else delete tabs[String(tabId)];
   await storage.setItem(TABS_KEY, tabs);
+}
+
+/**
+ * What feedback on the current card needs and the card itself doesn't hold: the names to
+ * anonymise (contact/group and senders) and, if opted in, the anonymised analysed conversation.
+ * Memory only (chrome.storage.session), replaced by each analysis.
+ */
+export interface FeedbackContext {
+  names: string[];
+  conversation: AnonymisedInput | null;
+}
+
+const contextKey = (chatId: string) => `session:context:${chatId}` as const;
+
+export async function getFeedbackContext(chatId: string): Promise<FeedbackContext | null> {
+  return (await storage.getItem<FeedbackContext>(contextKey(chatId))) ?? null;
+}
+
+export async function saveFeedbackContext(chatId: string, context: FeedbackContext): Promise<void> {
+  await storage.setItem(contextKey(chatId), context);
 }
 
 export async function clearSessionData(): Promise<void> {

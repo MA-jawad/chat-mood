@@ -4,6 +4,7 @@ import { alarmScheduler, chatIdFromAlarm } from '@/background/alarm-scheduler';
 import { ChatService } from '@/background/chat-service';
 import { deleteAllData } from '@/background/delete-all';
 import { saveDebugMessages, saveDebugRun } from '@/lib/debug-db';
+import { saveFeedback } from '@/lib/feedback';
 import { ToBackground, type ToContent } from '@/lib/protocol';
 import { getSettings } from '@/lib/settings';
 
@@ -15,6 +16,7 @@ export default defineBackground(() => {
     scheduler: alarmScheduler,
     getSettings,
     debug: { saveMessages: saveDebugMessages, saveRun: saveDebugRun },
+    feedback: { save: saveFeedback },
     async notifyTab(tabId, status) {
       const msg: ToContent = { type: 'chatStatus', status };
       await browser.tabs.sendMessage(tabId, msg).catch(() => undefined); // tab may be gone
@@ -42,6 +44,8 @@ export default defineBackground(() => {
         return service.reanalyse(msg.chat, msg.messages, tabId);
       case 'reanalyseStubCards':
         return service.reanalyseStubCards();
+      case 'submitFeedback':
+        return service.submitFeedback(msg.chatId, msg.rating, msg.correction);
       case 'getAiStatus':
         return analyzers.status(msg.refresh);
     }

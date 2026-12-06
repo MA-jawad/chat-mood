@@ -6,8 +6,9 @@
  * hidden (excluded group) → read error → "Reading history…" → stored card (+ N new / Analysing… /
  * analysis failed) → "Analysing…" → analysis error → loading → placeholder.
  */
+import type { Correction, Rating } from '@/lib/feedback';
 import type { Card, Message } from '@/lib/schemas';
-import { BadgeMount } from './mount';
+import { BadgeMount, type BadgeActions } from './mount';
 import type { BadgeState, Theme } from './view';
 
 /** A chat as reported by the adapter. Compared by identity: a new object means a new chat open. */
@@ -25,6 +26,8 @@ export interface BadgeControllerDeps {
   tickMs?: number;
   /** "Re-analyse" clicked for the open chat. */
   onReanalyse?(chat: ChatRef): void;
+  /** 👍/👎 on the open chat's card. */
+  onFeedback?(chat: ChatRef, rating: Rating, correction: Correction | null): void;
 }
 
 const DEFAULT_TICK_MS = 30_000;
@@ -212,21 +215,25 @@ export class BadgeController {
       return;
     }
     this.mount.place(anchor);
-    this.mount.render(state, this.theme, this.now(), this.reanalyseHandler());
+    this.mount.render(state, this.theme, this.now(), this.actions());
     this.startTicker();
   }
 
-  private reanalyseHandler(): (() => void) | undefined {
+  private actions(): BadgeActions {
     const chat = this.model?.chat;
-    const cb = this.deps.onReanalyse;
-    return chat && cb ? () => cb(chat) : undefined;
+    if (!chat) return {};
+    const { onReanalyse, onFeedback } = this.deps;
+    return {
+      onReanalyse: onReanalyse && (() => onReanalyse(chat)),
+      onFeedback: onFeedback && ((rating, correction) => onFeedback(chat, rating, correction)),
+    };
   }
 
   private startTicker(): void {
     if (this.ticker) return;
     this.ticker = setInterval(() => {
       const state = this.currentState;
-      if (state && this.mount.mounted) this.mount.render(state, this.theme, this.now(), this.reanalyseHandler());
+      if (state && this.mount.mounted) this.mount.render(state, this.theme, this.now(), this.actions());
     }, this.deps.tickMs ?? DEFAULT_TICK_MS);
   }
 

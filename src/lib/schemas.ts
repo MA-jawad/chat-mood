@@ -51,6 +51,8 @@ export const Card = z.object({
   openLoop: z.string().max(CONFIG.openLoopMaxChars).nullable().optional(),
   /** How sure the analyzer is (AI cards only). Low → the badge shows a subtle "?". */
   confidence: z.enum(['low', 'medium', 'high']).nullable().optional(),
+  /** My feedback on this card (cleared when the card is re-made). */
+  rating: z.enum(['up', 'down']).nullable().optional(),
   /** ID of the newest message this card was built from. */
   lastMessageId: z.string().min(1),
   /** Unix epoch milliseconds. */
@@ -78,6 +80,12 @@ export const StoredCard = z.object({
   analyzer: z.string(),
   /** Model behind the analyzer, e.g. "Gemini Nano · Chrome 148" (null for the stub). */
   model: z.string().nullable().optional(),
+  /** Prompt version that produced the card (AI cards; null for the stub). */
+  promptVersion: z.string().nullable().optional(),
+  /** One-to-one or group chat. */
+  chatType: z.enum(['1:1', 'group']).optional(),
+  /** Rough language of the analysed messages (English / Hinglish / Tenglish / mixed). */
+  language: z.enum(['English', 'Hinglish', 'Tenglish', 'mixed']).optional(),
   /** Set by "Re-analyse all stub cards": re-analyse the next time this chat is open. */
   needsReanalysis: z.boolean().optional(),
 });

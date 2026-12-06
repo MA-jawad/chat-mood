@@ -6,7 +6,10 @@
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import css from './badge.css?inline';
-import { Badge } from './Badge';
+import { Badge, type BadgeProps } from './Badge';
+
+/** Callbacks for the badge's buttons. */
+export type BadgeActions = Pick<BadgeProps, 'onReanalyse' | 'onFeedback'>;
 import { chatIdOf, type BadgeState, type Theme } from './view';
 
 export const HOST_TAG = 'chat-mood-badge';
@@ -71,9 +74,11 @@ export class BadgeMount {
   }
 
   /** Render synchronously, so a chat switch never paints the previous chat's badge. */
-  render(state: BadgeState, theme: Theme, now: number, onReanalyse?: () => void): void {
+  render(state: BadgeState, theme: Theme, now: number, actions: BadgeActions = {}): void {
     flushSync(() => {
-      this.root.render(<Badge key={chatIdOf(state)} state={state} theme={theme} now={now} onReanalyse={onReanalyse} />);
+      this.root.render(
+        <Badge key={chatIdOf(state)} state={state} theme={theme} now={now} onReanalyse={actions.onReanalyse} onFeedback={actions.onFeedback} />,
+      );
     });
     this.reserveSpace();
   }

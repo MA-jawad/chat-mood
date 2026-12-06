@@ -114,13 +114,52 @@ describe('Badge', () => {
     expect(screen.queryByTestId('chat-mood-details')).toBeNull();
   });
 
-  it('shows disabled feedback buttons when expanded', () => {
-    render(<Badge state={{ kind: 'card', card, pendingCount: 0 }} theme="light" now={NOW} />);
+  it('👍 sends a rating without a correction and says thanks', () => {
+    const calls: unknown[][] = [];
+    render(<Badge state={{ kind: 'card', card, pendingCount: 0 }} theme="light" now={NOW} onFeedback={(...a) => calls.push(a)} />);
     fireEvent.click(toggle());
-    const up = screen.getByRole('button', { name: /good summary/i });
-    const down = screen.getByRole('button', { name: /bad summary/i });
-    expect(up).toHaveProperty('disabled', true);
-    expect(down).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByTestId('chat-mood-thumbs-up'));
+    expect(calls).toEqual([['up', null]]);
+    expect(screen.getByTestId('chat-mood-feedback-thanks')).toBeTruthy();
+    expect(screen.getByTestId('chat-mood-details')).toBeTruthy(); // stays open
+  });
+
+  it('👎 opens an inline form: correct mood, one-liner wrong, optional corrected one-liner', () => {
+    const calls: unknown[][] = [];
+    render(<Badge state={{ kind: 'card', card: { ...card, mood: 'sad' }, pendingCount: 0 }} theme="light" now={NOW} onFeedback={(...a) => calls.push(a)} />);
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByTestId('chat-mood-thumbs-down'));
+    const mood = screen.getByTestId('chat-mood-feedback-mood') as HTMLSelectElement;
+    expect(mood.value).toBe('sad'); // preselected to the card's mood
+    fireEvent.change(mood, { target: { value: 'stressed' } });
+    expect(screen.queryByTestId('chat-mood-feedback-oneliner')).toBeNull();
+    fireEvent.click(screen.getByTestId('chat-mood-feedback-oneliner-wrong'));
+    fireEvent.change(screen.getByTestId('chat-mood-feedback-oneliner'), { target: { value: ' Asha was stressed about work. ' } });
+    fireEvent.click(screen.getByTestId('chat-mood-feedback-send'));
+    expect(calls).toEqual([['down', { mood: 'stressed', oneLinerWrong: true, oneLiner: 'Asha was stressed about work.' }]]);
+    expect(screen.queryByTestId('chat-mood-feedback-form')).toBeNull();
+  });
+
+  it('keeps typing in the feedback form away from the page', () => {
+    render(<Badge state={{ kind: 'card', card, pendingCount: 0 }} theme="light" now={NOW} onFeedback={() => undefined} />);
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByTestId('chat-mood-thumbs-down'));
+    let reached = 0;
+    const onKey = () => reached++;
+    document.addEventListener('keydown', onKey);
+    fireEvent.keyDown(screen.getByTestId('chat-mood-feedback-mood'), { key: 'a' });
+    document.removeEventListener('keydown', onKey);
+    expect(reached).toBe(0);
+  });
+
+  it('shows my rating as pressed and hides rating while analysing', () => {
+    const { rerender } = render(
+      <Badge state={{ kind: 'card', card: { ...card, rating: 'up' }, pendingCount: 0 }} theme="light" now={NOW} onFeedback={() => undefined} />,
+    );
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('chat-mood-thumbs-up').getAttribute('aria-pressed')).toBe('true');
+    rerender(<Badge state={{ kind: 'card', card, pendingCount: 0, analysing: true }} theme="light" now={NOW} onFeedback={() => undefined} />);
+    expect(screen.queryByTestId('chat-mood-thumbs-up')).toBeNull();
   });
 
   it('error: shows the message with a warning and does not expand', () => {

@@ -11,7 +11,7 @@ import { CONFIG } from '@/lib/config';
 import { clampText } from '@/lib/sessions';
 import { fitToBudget } from './fit';
 import { MOOD_EMOJI } from './moods';
-import { DIRECT_PROFILE, ONE_LINER_MAX, parseModelOutput, type ModelOutput, type PromptProfile } from './prompt';
+import { DIRECT_PROFILE, ONE_LINER_MAX, parseModelOutput, PROMPT_VERSION, type ModelOutput, type PromptProfile } from './prompt';
 import {
   browserLabel,
   contextLeft,
@@ -67,6 +67,7 @@ export function toAnalyzerOutput(out: ModelOutput): AnalyzerOutput {
 export class GeminiNanoAnalyzer implements Analyzer {
   readonly name: string;
   readonly model: string;
+  readonly promptVersion = PROMPT_VERSION;
   private readonly profile: PromptProfile;
   private readonly lm: LanguageModelStatic | null;
   private readonly now: () => number;

@@ -7,7 +7,19 @@
  */
 import type { Analyzer } from '@/analysis/analyzer';
 import { CONFIG } from '@/lib/config';
-import { emptyBuffer, getBuffer, getTabChats, saveBuffer, setTabChat, type ChatBuffer } from '@/lib/buffer-store';
+import { anonymiseInput, anonymiserFor, senderNamesOf } from '@/lib/anonymise';
+import {
+  emptyBuffer,
+  getBuffer,
+  getFeedbackContext,
+  getTabChats,
+  saveBuffer,
+  saveFeedbackContext,
+  setTabChat,
+  type ChatBuffer,
+} from '@/lib/buffer-store';
+import type { Correction, FeedbackRecord, Rating } from '@/lib/feedback';
+import { languageTag } from '@/lib/language';
 import { getStoredCard, listStoredCards, saveStoredCard } from '@/lib/card-store';
 import type { ChatLeftReason, ChatStatus, ReanalyseStubResult } from '@/lib/protocol';
 import type { ChatInfo, Message, StoredCard } from '@/lib/schemas';
@@ -42,6 +54,8 @@ export interface ChatServiceDeps {
     saveMessages(messages: Message[], now: number): Promise<void>;
     saveRun(run: DebugRun): Promise<void>;
   };
+  /** Feedback database (IndexedDB). Records arrive anonymised. */
+  feedback?: { save(record: FeedbackRecord): Promise<unknown> };
   /** Push a status update to a tab's content script. */
   notifyTab?(tabId: number, status: ChatStatus): Promise<void> | void;
 }
@@ -136,6 +150,48 @@ export class ChatService {
       await this.notifyTabs(updated.card.chatId, await this.getStatus(updated.card.chatId)); // open chats act now
     }
     return { marked, aiReady: true };
+  }
+
+  /**
+   * 👍/👎 on the current card: stores an anonymised feedback record (plus the anonymised
+   * conversation if opted in) and marks the card as rated.
+   */
+  async submitFeedback(chatId: string, rating: Rating, correction: Correction | null): Promise<ChatStatus> {
+    const stored = await getStoredCard(chatId);
+    if (!stored) return this.getStatus(chatId);
+    const { card } = stored;
+    const [settings, context] = await Promise.all([this.deps.getSettings(), getFeedbackContext(chatId)]);
+    const chatType = stored.chatType ?? '1:1';
+    const a = anonymiserFor(card.contactName, chatType === 'group', context?.names ?? []);
+    const record: FeedbackRecord = {
+      at: this.now(),
+      rating,
+      correction:
+        rating === 'down' && correction
+          ? { ...correction, oneLiner: correction.oneLiner ? a.text(correction.oneLiner) : null }
+          : null,
+      chatType,
+      language: stored.language ?? 'mixed', // unknown for cards made before Phase 5
+      analyzer: stored.analyzer,
+      model: stored.model ?? null,
+      promptVersion: stored.promptVersion ?? null,
+      card: {
+        mood: card.mood,
+        emoji: card.emoji,
+        oneLiner: a.text(card.oneLiner),
+        summary: a.text(card.summary),
+        openLoop: card.openLoop ? a.text(card.openLoop) : null,
+        confidence: card.confidence ?? null,
+        madeAt: card.updatedAt,
+      },
+      conversation: settings.saveConversations ? (context?.conversation ?? null) : null,
+    };
+    await this.deps.feedback?.save(record);
+    await this.mutex.run(chatId, async () => {
+      const latest = await getStoredCard(chatId);
+      if (latest && latest.card.updatedAt === card.updatedAt) await saveStoredCard({ ...latest, card: { ...latest.card, rating } });
+    });
+    return this.getStatus(chatId);
   }
 
   async timerFired(chatId: string): Promise<void> {
@@ -285,8 +341,21 @@ export class ChatService {
         analysedUpTo: upTo,
         analyzer: analyzer.name,
         model: analyzer.model ?? null,
+        promptVersion: analyzer.promptVersion ?? null,
+        chatType: isGroup ? 'group' : '1:1',
+        language: languageTag(analysed.map((m) => m.text)),
       };
       await saveStoredCard(stored);
+
+      // For feedback on this card: names to anonymise and, if opted in, the anonymised conversation (memory only).
+      const senders = senderNamesOf(input);
+      const settings = await this.deps.getSettings();
+      await saveFeedbackContext(chatId, {
+        names: senders,
+        conversation: settings.saveConversations
+          ? anonymiseInput(input, anonymiserFor(input.contactName, isGroup, senders))
+          : null,
+      });
 
       const analysedIds = new Set(messages.map((m) => m.id));
       await this.mutex.run(chatId, async () => {

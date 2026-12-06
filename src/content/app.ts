@@ -6,6 +6,7 @@
 import type { ChatStatus, ToBackground } from '@/lib/protocol';
 import { ChatStatus as ChatStatusSchema } from '@/lib/protocol';
 import type { ChatInfo, Message, Platform, StoredCard } from '@/lib/schemas';
+import type { Correction, Rating } from '@/lib/feedback';
 import { detectMentions, mergeLids, parseMyNames } from '@/lib/mentions';
 import type { Settings } from '@/lib/settings';
 import type { BackfillResult } from './backfill';
@@ -185,6 +186,14 @@ export class ContentApp {
       this.deps.badge.setCard(entry.chat, card?.card ?? null);
       if (!card) this.deps.badge.setPending(entry.chat, 0);
     }
+  }
+
+  /** 👍/👎 in the badge: the background stores anonymised feedback and marks the card rated. */
+  async onFeedback(chat: ChatRef, rating: Rating, correction: Correction | null): Promise<void> {
+    const entry = this.active;
+    if (!entry || entry.chat !== chat) return;
+    const status = await this.request({ type: 'submitFeedback', chatId: chat.chatId, rating, correction });
+    if (status) this.applyStatus(entry, status);
   }
 
   /** "Re-analyse" in the badge, or a card flagged by "Re-analyse all stub cards". */

@@ -9,6 +9,7 @@ import { GeminiNanoAnalyzer } from '@/ai/gemini-nano-analyzer';
 import { GroupAnalyzer } from '@/ai/group-analyzer';
 import { availabilityReason, type Availability } from '@/ai/prompt-api';
 import type { AnalyzerOutput } from '@/analysis/analyzer';
+import { FeedbackReport } from './FeedbackReport';
 
 interface Result {
   output: AnalyzerOutput | null;
@@ -176,6 +177,8 @@ export function EvalApp() {
           })}
         </tbody>
       </table>
+
+      <FeedbackReport />
     </main>
   );
 }

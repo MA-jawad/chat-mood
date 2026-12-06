@@ -6,6 +6,7 @@ import type { ToBackground } from '@/lib/protocol';
 import type { StoredCard } from '@/lib/schemas';
 import { getSettings, updateSettings, watchSettings, type Settings } from '@/lib/settings';
 import { AiSection } from './AiSection';
+import { FeedbackSection } from './FeedbackSection';
 
 interface ToggleProps {
   label: string;
@@ -166,7 +167,7 @@ export function App() {
   };
 
   const deleteAll = async () => {
-    if (!confirm('Delete all Chat Mood data on this device?\n\nCards, buffered messages, debug data and settings will be erased. This cannot be undone.')) return;
+    if (!confirm('Delete all Chat Mood data on this device?\n\nCards, buffered messages, feedback, debug data and settings will be erased. This cannot be undone.')) return;
     setBusy(true);
     try {
       const msg: ToBackground = { type: 'deleteAllData' };
@@ -214,6 +215,13 @@ export function App() {
           />
         )}
         <Toggle
+          label="Save anonymised conversation with feedback (for training)"
+          description="When you rate a card, also keep the analysed messages with names replaced (Me, Person1…) and numbers, emails and links masked. On this device until you export it."
+          checked={settings?.saveConversations ?? false}
+          disabled={!settings}
+          onChange={(saveConversations) => set({ saveConversations })}
+        />
+        <Toggle
           label="Debug mode"
           description="Also save raw messages on this device (IndexedDB) for evaluation."
           checked={settings?.debugMode ?? false}
@@ -223,6 +231,8 @@ export function App() {
       </div>
 
       <AiSection cards={cards} />
+
+      <FeedbackSection button={button} />
 
       <h2 className="mt-3 text-sm font-semibold text-gray-900 dark:text-gray-100">Saved cards</h2>
       <CardList cards={cards} />

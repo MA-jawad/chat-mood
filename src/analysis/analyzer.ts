@@ -37,5 +37,7 @@ export interface Analyzer {
   readonly name: string;
   /** The model behind it, stored on the card (null for heuristics). */
   readonly model?: string | null;
+  /** Prompt version, stored on the card (null for heuristics). */
+  readonly promptVersion?: string | null;
   analyze(input: AnalyzerInput): Promise<AnalyzerOutput>;
 }

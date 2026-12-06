@@ -1,5 +1,6 @@
 /** Messages between content scripts / popup and the background service worker. */
 import { z } from 'zod';
+import { Correction, Rating } from './feedback';
 import { ChatInfo, Message, StoredCard } from './schemas';
 
 export const ChatLeftReason = z.enum(['switch', 'closed', 'hidden']);
@@ -20,6 +21,8 @@ export const ToBackground = z.discriminatedUnion('type', [
   z.object({ type: z.literal('reanalyse'), chat: ChatInfo, messages: z.array(Message) }),
   /** Popup: mark every stub card for re-analysis the next time its chat is open. */
   z.object({ type: z.literal('reanalyseStubCards') }),
+  /** Badge 👍/👎 on the current card (👎 carries the correction). */
+  z.object({ type: z.literal('submitFeedback'), chatId: z.string().min(1), rating: Rating, correction: Correction.nullable() }),
   /** Popup: where analysis runs and whether the on-device model is ready. */
   z.object({ type: z.literal('getAiStatus'), refresh: z.boolean().default(false) }),
 ]);

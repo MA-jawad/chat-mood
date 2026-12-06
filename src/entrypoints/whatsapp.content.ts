@@ -32,6 +32,7 @@ export default defineContentScript({
       findAnchor: () => findBadgeAnchor(document),
       readTheme: () => readTheme(document),
       onReanalyse: (chat) => void app.onReanalyse(chat),
+      onFeedback: (chat, rating, correction) => void app.onFeedback(chat, rating, correction),
     });
 
     let watcher: WhatsAppWatcher;

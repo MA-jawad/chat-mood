@@ -10,6 +10,12 @@ import type { Session } from '@/lib/sessions';
 import { CONFIDENCES, MOODS } from './moods';
 import type { LanguageModelMessage } from './prompt-api';
 
+/**
+ * Version of the prompts (system prompts, few-shots, transcript format, schemas) for 1:1 and group
+ * chats. Stored on every AI card and every feedback record. Bump it whenever any of them changes.
+ */
+export const PROMPT_VERSION = '4b.1';
+
 export const ONE_LINER_MAX = 90;
 export const MESSAGE_MAX_CHARS = 400;
 

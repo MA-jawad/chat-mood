@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useState, type SyntheticEvent } from 'react';
+import { MOODS, type Mood } from '@/ai/moods';
+import type { Correction, Rating } from '@/lib/feedback';
 import { formatRelative } from '@/lib/format';
 import { badgeView, pendingText, type BadgeState, type Theme } from './view';
 
@@ -9,18 +11,85 @@ export interface BadgeProps {
   now: number;
   /** "Re-analyse" clicked in the expanded view. */
   onReanalyse?: () => void;
+  /** 👍 (no correction) or 👎 with a correction from the inline form. */
+  onFeedback?: (rating: Rating, correction: Correction | null) => void;
+}
+
+const smallButton =
+  'cursor-pointer rounded-[6px] border border-solid border-[#e9edef] bg-transparent px-[6px] py-[2px] text-[12px] text-inherit dark:border-[#2a3942]';
+const pressed = ' bg-[#d9fdd3] dark:bg-[#005c4b]';
+
+/** Keep key and input events inside the badge so WhatsApp's page shortcuts never see them. */
+const contain = (e: SyntheticEvent) => e.stopPropagation();
+
+function FeedbackForm({ mood, onSend, onCancel }: { mood: string; onSend(c: Correction): void; onCancel(): void }) {
+  const [correct, setCorrect] = useState<Mood>((MOODS as readonly string[]).includes(mood) ? (mood as Mood) : 'neutral');
+  const [oneLinerWrong, setOneLinerWrong] = useState(false);
+  const [oneLiner, setOneLiner] = useState('');
+  const field = 'rounded-[6px] border border-solid border-[#e9edef] bg-transparent px-[4px] py-[2px] text-[12px] text-inherit dark:border-[#2a3942]';
+  return (
+    <form
+      className="mt-[8px] flex flex-col gap-[6px] text-[12px]"
+      data-testid="chat-mood-feedback-form"
+      onClick={contain}
+      onKeyDown={contain}
+      onKeyUp={contain}
+      onKeyPress={contain}
+      onInput={contain}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSend({ mood: correct, oneLinerWrong, oneLiner: oneLinerWrong && oneLiner.trim() ? oneLiner.trim() : null });
+      }}
+    >
+      <label className="flex items-center gap-[6px]">
+        Correct mood
+        <select className={field} value={correct} onChange={(e) => setCorrect(e.target.value as Mood)} data-testid="chat-mood-feedback-mood">
+          {MOODS.map((m) => (
+            <option key={m} value={m} className="text-[#111b21]">
+              {m}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-[6px]">
+        <input type="checkbox" checked={oneLinerWrong} onChange={(e) => setOneLinerWrong(e.target.checked)} data-testid="chat-mood-feedback-oneliner-wrong" />
+        One-liner was wrong
+      </label>
+      {oneLinerWrong && (
+        <input
+          type="text"
+          className={field}
+          maxLength={90}
+          placeholder="Better one-liner (optional)"
+          value={oneLiner}
+          onChange={(e) => setOneLiner(e.target.value)}
+          data-testid="chat-mood-feedback-oneliner"
+        />
+      )}
+      <span className="flex gap-1">
+        <button type="submit" className={smallButton} data-testid="chat-mood-feedback-send">
+          Send
+        </button>
+        <button type="button" className={smallButton} onClick={onCancel}>
+          Cancel
+        </button>
+      </span>
+    </form>
+  );
 }
 
 const capitalize = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
 /**
  * The mood badge. Collapsed: emoji + one-liner. Click to expand: mood, summary, "updated X ago"
- * and (disabled until Phase 5) feedback buttons. Click again to collapse.
+ * Re-analyse, and 👍/👎 (👎 opens a small inline form for the correct mood). Click again to collapse.
  *
  * Remount with a new `key` per chat so the expanded state never carries over between chats.
  */
-export function Badge({ state, theme, now, onReanalyse }: BadgeProps) {
+export function Badge({ state, theme, now, onReanalyse, onFeedback }: BadgeProps) {
   const [expanded, setExpanded] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [thanks, setThanks] = useState(false);
   const view = badgeView(state, now);
   const open = expanded && view.expandable;
 
@@ -130,26 +199,58 @@ export function Badge({ state, theme, now, onReanalyse }: BadgeProps) {
                     Re-analyse
                   </button>
                 )}
-                <button
-                  type="button"
-                  disabled
-                  title="Feedback arrives in a later version"
-                  aria-label="Good summary (coming soon)"
-                  className="cursor-not-allowed rounded-[6px] border border-solid border-[#e9edef] bg-transparent px-[6px] py-[2px] opacity-50 dark:border-[#2a3942]"
-                >
-                  👍
-                </button>
-                <button
-                  type="button"
-                  disabled
-                  title="Feedback arrives in a later version"
-                  aria-label="Bad summary (coming soon)"
-                  className="cursor-not-allowed rounded-[6px] border border-solid border-[#e9edef] bg-transparent px-[6px] py-[2px] opacity-50 dark:border-[#2a3942]"
-                >
-                  👎
-                </button>
+                {view.canRate && onFeedback && (
+                  <>
+                    <button
+                      type="button"
+                      title="This card is right"
+                      aria-label="Good card"
+                      aria-pressed={view.rating === 'up'}
+                      className={smallButton + (view.rating === 'up' ? pressed : '')}
+                      onClick={() => {
+                        setFormOpen(false);
+                        setThanks(true);
+                        onFeedback('up', null);
+                      }}
+                      data-testid="chat-mood-thumbs-up"
+                    >
+                      👍
+                    </button>
+                    <button
+                      type="button"
+                      title="This card is wrong: tell Chat Mood the right mood"
+                      aria-label="Wrong card"
+                      aria-pressed={view.rating === 'down'}
+                      aria-expanded={formOpen}
+                      className={smallButton + (view.rating === 'down' ? pressed : '')}
+                      onClick={() => {
+                        setThanks(false);
+                        setFormOpen((o) => !o);
+                      }}
+                      data-testid="chat-mood-thumbs-down"
+                    >
+                      👎
+                    </button>
+                  </>
+                )}
               </span>
             </div>
+            {formOpen && onFeedback && (
+              <FeedbackForm
+                mood={view.mood}
+                onSend={(correction) => {
+                  setFormOpen(false);
+                  setThanks(true);
+                  onFeedback('down', correction);
+                }}
+                onCancel={() => setFormOpen(false)}
+              />
+            )}
+            {thanks && !formOpen && (
+              <p className="mt-[6px] mb-0 text-[12px] text-[#667781] dark:text-[#8696a0]" data-testid="chat-mood-feedback-thanks">
+                Thanks! Saved on this device.
+              </p>
+            )}
           </div>
         )}
       </div>
