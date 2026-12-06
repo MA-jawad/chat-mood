@@ -1,0 +1,42 @@
+name: Release
+
+# Push a tag like v0.5.0 to build the Chrome and Edge zips and attach them to a GitHub Release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Tag matches package.json version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build zips
+        run: npm run zip:all
+      - name: No network APIs in the bundles
+        run: npm run check:network
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            .output/chat-mood-*-chrome.zip \
+            .output/chat-mood-*-edge.zip \
+            --title "Chat Mood $GITHUB_REF_NAME" \
+            --notes "Install: see TESTERS.md. Download the zip for your browser (Chrome or Edge), unzip it, and load the folder with Load unpacked."

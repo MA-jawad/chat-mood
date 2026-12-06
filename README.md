@@ -19,7 +19,10 @@ Only you see the badge. All analysis runs **on your own computer** with Chrome's
   | `chrome.storage.session` | Messages not yet analysed (max 300 per chat), deleted once analysed | In memory only, cleared when the browser closes |
   | IndexedDB `chat-mood-debug` | Raw messages and analysis runs | **Only in debug mode, which is OFF by default** |
 
+  | IndexedDB `chat-mood-feedback` | Your 👍/👎 ratings, **anonymised before saving**: card text with names replaced (Me / Person1… / Group) and phone numbers, emails and URLs masked; mood, correction, language tag, chat type, analyzer, model, prompt version. The analysed conversation (anonymised the same way) only if you turn on "Save anonymised conversation with feedback" | Until "Delete all" or uninstall |
+
   Raw message text is never written to disk unless you turn debug mode on.
+- **Feedback leaves your device only if you export it** (popup → "Export feedback (JSON)") and send the file yourself.
 - **Chat ids are hashes.** WhatsApp Web doesn't expose phone numbers, so a chat is identified by a hash of the contact's display name.
 - **Group chats** get a card too: the group's overall vibe, what it's talking about, and anything that needs you (questions, @mentions of you, replies to your messages). Members shown as phone numbers reach the model as "Unsaved contact N". Groups use only the newest 80 messages, at most once every 5 minutes, and never scroll back through history. Turn them off with "Include group chats".
 - **Your name for @mentions** (popup) and the WhatsApp ids learned from mentions of you are stored in `settings` on this device only.
@@ -34,6 +37,10 @@ Only you see the badge. All analysis runs **on your own computer** with Chrome's
 - If the model is unavailable, the popup shows why and Chat Mood falls back to simple keyword heuristics. These cards are labelled `[stub]`.
 
 Gemini Nano officially supports English, Japanese, Spanish, German and French. In live testing it understood English and romanised Telugu-English (Tenglish) chats; Hinglish is covered by the eval page. Output is always in English.
+
+## Testers
+
+Non-developers: see **[TESTERS.md](TESTERS.md)** for installing a release zip, rating cards and sending feedback.
 
 ## Developer setup
 
@@ -63,7 +70,10 @@ Other commands:
 | `npm run dev` / `npm run dev:edge` | Watch and rebuild. It never opens a browser; load the unpacked build yourself. |
 | `npm test` | Run the unit tests (Vitest; the Prompt API is mocked) |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm run zip` | Package a zip for distribution |
+| `npm run zip:all` | Chrome and Edge zips in `.output/` |
+| `npm run check:network` | Fail if a built bundle contains a network API |
+
+**Releases:** bump `version` in `package.json`, commit, then push a tag `v<version>`. GitHub Actions builds both zips and attaches them to a GitHub Release. CI runs typecheck, tests, both builds and the network check on every push and pull request.
 
 **Eval page:** in the popup, click **Open eval page** (or open `chrome-extension://<id>/eval.html`) and then **Run eval**. It runs 20 built-in synthetic conversations (16 one-to-one, 4 groups; English, Hinglish, Tenglish) through the on-device model and shows accuracy and latency.
 
@@ -97,7 +107,7 @@ All fixtures, few-shot examples and eval conversations are **synthetic**. Never 
 | 3 | Buffer, analysis triggers, card storage, history backfill | ✅ |
 | 4 | On-device AI with Gemini Nano (Prompt API in an offscreen document) | ✅ |
 | 4b | Group chats: group vibe, @mentions and replies to you, follow-ups | ✅ |
-| 5 | Evaluation with testers | next |
+| 5 | Evaluation with testers: 👍/👎 feedback, stats, anonymised export, release zips (0.5.0) | in progress |
 | 6 | Telegram and Gmail adapters | |
 | 7 | Own distilled models (e.g. a WebLLM fallback) | |
 | 8 | Package and share | |

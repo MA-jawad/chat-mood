@@ -73,6 +73,14 @@ The badge host `<chat-mood-badge>` is inserted in normal flow right after the ch
 - `GroupAnalyzer` (name `gemini-nano-group`): Gemini Nano with its own system prompt, JSON schema and synthetic few-shots: mood = overall group vibe, oneLiner = topic + anything that needs me, summary = topics + anyone upset/stressed, openLoop = questions/@mentions for me or replies I owe. Transcript lines are `[hh:mm] Name: [mentions you] [replying to you] text`; senders shown as phone numbers become "Unsaved contact N".
 - Limits: newest 80 messages per analysis (older buffered ones are dropped), at most one analysis per group per 5 min, no history backfill for groups.
 
+## Feedback and release (Phase 5)
+- Badge 👍/👎 (expanded view). 👎 opens an inline form: correct mood (always set, preselected), "one-liner was wrong", optional corrected one-liner. Key/input events stop at the form so WhatsApp never sees them. `Card.rating` marks the card as rated.
+- `submitFeedback` → background (`ChatService.submitFeedback`) → IndexedDB `chat-mood-feedback` (`src/lib/feedback.ts`). Records are anonymised **before** storing (`src/lib/anonymise.ts`): names → Me / Person1… / Group (whole names and their words), phones/emails/URLs masked; no chat id or contact name. Fields: card (mood, emoji, oneLiner, summary, openLoop, confidence, madeAt), analyzer, model, `promptVersion`, rating, correction, chat type, language tag (`src/lib/language.ts`, word-list heuristic).
+- `PROMPT_VERSION` (`src/ai/prompt.ts`) is stored on every AI card and feedback record: **bump it whenever a system prompt, few-shot, transcript format or schema changes.**
+- Conversation text is saved with feedback only while "Save anonymised conversation with feedback" is on: each analysis keeps `{names, anonymised input}` in `chrome.storage.session` (`context:<chatId>`, memory only) for feedback on that card.
+- Popup: Stats (ratings, 👍 rate per mood/language/chat type), "Export feedback (JSON)" (`chat-mood-feedback/1`, random per-install tester id). Eval page: "Import feedback files" → combined stats, confusion table, per language / chat type / prompt version (`src/lib/feedback-stats.ts`). "Delete all" clears feedback too.
+- Release: version in `package.json` (0.5.0). `npm run zip:all` → `.output/chat-mood-<v>-chrome.zip` / `-edge.zip`. `npm run check:network` (tools/check-no-network.mjs) fails if a bundle contains a network API. CI (`.github/workflows/ci.yml`): typecheck, tests, both builds, network check on every push/PR. Release (`release.yml`): tag `v<version>` (must match package.json) → zips attached to a GitHub Release. Tester instructions: `TESTERS.md`.
+
 ## History backfill
 The first time a chat with no card (and no earlier backfill) opens, and "Read history on first open" is on, the content script scrolls the message panel up until 2 sessions back, 80 messages, or 7 days (or chat start / 45 s timeout), then restores the scroll position exactly (bottom, or the same message at the same offset). The badge shows "📖 Reading history…". It stops immediately on user wheel/touch/key/pointer input, chat switch, or tab hide, and then does not restore (the user has taken over). Messages read meanwhile are held and sent in one `chatOpened`.
 
@@ -100,6 +108,7 @@ The first time a chat with no card (and no earlier backfill) opens, and "Read hi
 - `npm run dev` / `npm run dev:edge` watch and rebuild (no browser auto-launch: `webExt.disabled: true`)
 - `npm test` runs Vitest
 - `npm run typecheck` runs `tsc --noEmit`
+- `npm run zip:all` builds the Chrome and Edge zips; `npm run check:network` checks the builds for network APIs
 
 The browser is never auto-launched. Load `.output/<browser>-mv3` manually via "Load unpacked".
 
@@ -123,4 +132,4 @@ Phase 4 verified on live WhatsApp Web (real Gemini Nano cards with correct emoji
 
 Phase 4b (group chats) verified on live WhatsApp Web (sender names, @mentions by name and learned lid, follow-ups for questions to me, group limits, eval, privacy check).
 
-Current phase: **4b done**; next is 5 (evaluation with testers).
+Current phase: **5 (feedback + release 0.5.0) built, awaiting live verification**.
