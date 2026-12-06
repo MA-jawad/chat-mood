@@ -121,4 +121,6 @@ Phase 3 verified on live WhatsApp Web (history backfill, cards, N new, groups hi
 
 Phase 4 verified on live WhatsApp Web (real Gemini Nano cards with correct emojis; understands English + Telugu/Tenglish chats).
 
-Current phase: **4b (group chats) built, awaiting live verification**; next is 5 (evaluation with testers).
+Phase 4b (group chats) verified on live WhatsApp Web (sender names, @mentions by name and learned lid, follow-ups for questions to me, group limits, eval, privacy check).
+
+Current phase: **4b done**; next is 5 (evaluation with testers).

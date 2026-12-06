@@ -21,7 +21,8 @@ Only you see the badge. All analysis runs **on your own computer** with Chrome's
 
   Raw message text is never written to disk unless you turn debug mode on.
 - **Chat ids are hashes.** WhatsApp Web doesn't expose phone numbers, so a chat is identified by a hash of the contact's display name.
-- **Group chats are ignored by default** (setting: "Include group chats").
+- **Group chats** get a card too: the group's overall vibe, what it's talking about, and anything that needs you (questions, @mentions of you, replies to your messages). Members shown as phone numbers reach the model as "Unsaved contact N". Groups use only the newest 80 messages, at most once every 5 minutes, and never scroll back through history. Turn them off with "Include group chats".
+- **Your name for @mentions** (popup) and the WhatsApp ids learned from mentions of you are stored in `settings` on this device only.
 
 ## Requirements
 
@@ -64,7 +65,7 @@ Other commands:
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run zip` | Package a zip for distribution |
 
-**Eval page:** in the popup, click **Open eval page** (or open `chrome-extension://<id>/eval.html`) and then **Run eval**. It runs 16 built-in synthetic conversations (English, Hinglish, Tenglish) through the on-device model and shows accuracy and latency.
+**Eval page:** in the popup, click **Open eval page** (or open `chrome-extension://<id>/eval.html`) and then **Run eval**. It runs 20 built-in synthetic conversations (16 one-to-one, 4 groups; English, Hinglish, Tenglish) through the on-device model and shows accuracy and latency.
 
 ### Project layout
 
@@ -95,6 +96,7 @@ All fixtures, few-shot examples and eval conversations are **synthetic**. Never 
 | 2 | Badge in Shadow DOM at the top of the chat | ✅ |
 | 3 | Buffer, analysis triggers, card storage, history backfill | ✅ |
 | 4 | On-device AI with Gemini Nano (Prompt API in an offscreen document) | ✅ |
+| 4b | Group chats: group vibe, @mentions and replies to you, follow-ups | ✅ |
 | 5 | Evaluation with testers | next |
 | 6 | Telegram and Gmail adapters | |
 | 7 | Own distilled models (e.g. a WebLLM fallback) | |
