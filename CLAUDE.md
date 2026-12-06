@@ -97,6 +97,7 @@ The first time a chat with no card (and no earlier backfill) opens, and "Read hi
 
 ## Rules
 - **Read-only on chat sites.** Never send, click, type into, or modify anything on the page. The only DOM change allowed is mounting our own Shadow DOM badge host. **The single exception** is history backfill (see above): scrolling the message panel's `scrollTop` and restoring it. Nothing else may ever change the page.
+- **No message text or names in console logs** unless Debug mode is on: normal logs show chat ids, counts and status only (`[Chat Mood]` prefix).
 - **Never save raw messages to disk**, except in a debug mode that is OFF by default. Only `Card`s (and settings) are persisted in `chrome.storage.local`; unanalysed messages stay in `chrome.storage.session` (memory).
 - Keep each site's DOM selectors in one file: `src/adapters/<site>/selectors.ts`.
 - Add manifest permissions only when a phase needs them.

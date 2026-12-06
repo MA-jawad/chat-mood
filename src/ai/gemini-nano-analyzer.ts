@@ -119,7 +119,7 @@ export class GeminiNanoAnalyzer implements Analyzer {
           if (parsed) {
             const ms = Math.round(this.now() - started);
             this.log(
-              `${this.name} analysed "${input.contactName}" in ${ms} ms (attempt ${attempt}, ` +
+              `${this.name} analysed ${input.sessions.reduce((n, s) => n + s.messages.length, 0)} messages in ${ms} ms (attempt ${attempt}, ` +
                 `~${fitted.tokens} input tokens${fitted.omitted ? `, ${fitted.omitted} oldest messages left out` : ''})`,
             );
             return toAnalyzerOutput(parsed);

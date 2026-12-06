@@ -155,7 +155,8 @@ describe('GeminiNanoAnalyzer', () => {
   it('logs latency', async () => {
     const { analyzer, logs } = make({ replies: [validReply()] });
     await analyzer.analyze(input([msg(1)]));
-    expect(logs.at(-1)).toMatch(/gemini-nano analysed "Ravi" in \d+ ms \(attempt 1/);
+    expect(logs.at(-1)).toMatch(/gemini-nano analysed 1 messages in \d+ ms \(attempt 1/);
+    expect(logs.join(' ')).not.toContain('Ravi'); // no names in logs
   });
 
   it('releases the base session after being idle', async () => {

@@ -66,19 +66,25 @@ export default defineContentScript({
       },
       onChatOpen({ chat, messages, skipped, dateOrder, healthIssues, isGroup }) {
         const skippedNonZero = Object.fromEntries(Object.entries(skipped).filter(([, n]) => n > 0));
+        // Names and message text reach the console only in debug mode; otherwise ids, counts and status.
         console.log(
-          `${TAG} Chat opened: "${chat.contactName}" (chatId ${chat.chatId}${isGroup ? ', group' : ''}): ` +
+          `${TAG} Chat opened: ${settings.debugMode ? `"${chat.contactName}" ` : ''}(chatId ${chat.chatId}${isGroup ? ', group' : ''}): ` +
             `${messages.length} messages read | date order ${dateOrder} | skipped`,
           skippedNonZero,
         );
-        console.table(messages.map(row));
+        if (settings.debugMode) console.table(messages.map(row));
         const problem = healthIssues.length ? "Can't read this chat. WhatsApp may have changed; see the console." : null;
         void app.onChatOpen({ chat, messages, isGroup, problem });
       },
       onMessages(chat, messages, previousLatest) {
-        for (const m of messages) {
-          const older = previousLatest !== null && m.timestamp < previousLatest;
-          console.log(`${TAG} ${older ? 'Older message loaded' : 'New message'} in "${chat.contactName}":`, row(m));
+        if (settings.debugMode) {
+          for (const m of messages) {
+            const older = previousLatest !== null && m.timestamp < previousLatest;
+            console.log(`${TAG} ${older ? 'Older message loaded' : 'New message'} in "${chat.contactName}":`, row(m));
+          }
+        } else {
+          const older = messages.filter((m) => previousLatest !== null && m.timestamp < previousLatest).length;
+          console.log(`${TAG} ${messages.length - older} new, ${older} older message(s) read in ${chat.chatId}`);
         }
         void app.onMessages(chat, messages);
       },
@@ -89,7 +95,7 @@ export default defineContentScript({
         );
       },
       onError(chat, error) {
-        console.error(`${TAG} Failed to read "${chat.contactName}":`, error);
+        console.error(`${TAG} Failed to read ${chat.chatId}:`, error);
         badge.showError(chat, 'Something went wrong reading this chat. See the console.');
       },
       onDomChange() {
